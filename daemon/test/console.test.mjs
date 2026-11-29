@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { check, connect, finish, makeTmp, startDaemon, teardown } from "./helpers.mjs";
+import { check, fatal, connect, finish, makeTmp, startDaemon, teardown } from "./helpers.mjs";
 
 // RH_CONSOLE locks RH_HOME to Administrators + SYSTEM, which an unelevated Windows shell cannot then read.
 if (process.platform === "win32" && spawnSync("net", ["session"], { stdio: "ignore" }).status !== 0) {
@@ -70,7 +70,4 @@ async function main() {
   finish();
 }
 
-main().catch((err) => {
-  console.error("TEST ERROR:", err);
-  process.exit(1);
-});
+main().catch(fatal);

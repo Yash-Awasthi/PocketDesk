@@ -487,6 +487,9 @@ test("the running page shows loading and error, and its empty session list", asy
     .poll(() => daemon.requests("running_state"), { message: "the running retry did not ask again" })
     .toBeGreaterThan(before);
   await expect(col).not.toHaveAttribute("data-state", "error");
+  // The request counter goes up as soon as the click is sent; the answer lands a moment
+  // later, so wait for the loading state to clear before reading the attribute.
+  await expect(col, "the running retry clears loading").not.toHaveAttribute("data-state", "loading");
   expect(await col.getAttribute("data-state")).toBeNull();
 
   daemon.setMode("running_state", "empty");

@@ -87,6 +87,22 @@ function procStats(pid) {
       .map(Number);
     return { handles: h, rss: r };
   }
+  if (process.platform === "darwin") {
+    // macOS has no /proc: RSS from ps, open handles from lsof.
+    const rss =
+      Number(
+        execFileSync("ps", ["-o", "rss=", "-p", String(pid)])
+          .toString()
+          .trim(),
+      ) * 1024;
+    const handles = Number(
+      execFileSync("lsof", ["-p", String(pid)], { stdio: ["ignore", "pipe", "ignore"] })
+        .toString()
+        .trim()
+        .split("\n").length - 1,
+    );
+    return { handles, rss };
+  }
   const st = fs.readFileSync(`/proc/${pid}/status`, "utf8");
   return {
     handles: fs.readdirSync(`/proc/${pid}/fd`).length,

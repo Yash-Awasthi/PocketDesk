@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
  * honest but thin, and `docs/BASELINE-PROFILE.md` says so.
  *
  * Run with a device: `./gradlew :benchmark:generateBaselineProfile`, then commit
- * `app/src/main/baseline-prof.txt`.
+ * `app/src/main/baselineProfiles/baseline-prof.txt`.
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {

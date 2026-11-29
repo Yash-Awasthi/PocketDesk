@@ -203,8 +203,10 @@ try {
   const senses = [
     {
       key: "AllowRemoteControl",
-      msg: { type: "desktop_start" },
-      ok: (m) => m.type === "desktop_started" && m.ok === true,
+      // A key press, not a desktop stream: the stream needs a display, and the runners have
+      // none, but every remote-control message goes through the same policy gate.
+      msg: { type: "desktop_key", key: 65 },
+      ok: (m) => m.type === "desktop_input_ok",
     },
     { key: "AllowWebcam", msg: { type: "adb_webcam", on: false }, ok: (m) => m.type === "adb_webcam" },
     {
@@ -224,7 +226,7 @@ try {
       gate.send({ type: "running_state" });
       const st = await gate.next((m) => m.type === "running_state", 8000);
       check(
-        "the refused desktop_start started no stream",
+        "the refused remote control started no stream",
         st.streams.video === 0 && st.streams.desktop === 0,
       );
     }
@@ -233,10 +235,6 @@ try {
     gate.send(sense.msg);
     const on = await gate.next(sense.ok, 30000);
     check(`${sense.key} back on lets the sense run`, sense.ok(on));
-    if (sense.key === "AllowRemoteControl") {
-      gate.send({ type: "desktop_stop" });
-      await gate.next((m) => m.type === "desktop_stopped", 10000);
-    }
   }
   const refusedLines = logLines().filter((l) => l.includes('"event":"refused"'));
   check(

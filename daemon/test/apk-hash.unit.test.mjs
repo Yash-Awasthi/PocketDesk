@@ -31,18 +31,79 @@ fs.mkdirSync(srcDir, { recursive: true });
 fs.writeFileSync(path.join(srcDir, "a.txt"), "alpha\n");
 fs.writeFileSync(path.join(srcDir, "b.txt"), "beta\n");
 
+/** A stored-entry zip, so the fingerprint checks run on every OS (no PowerShell, no zip tool). */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+const crc32 = (buf) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function makeZip(file, entries) {
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const time = 0;
+  const date = (1 << 5) | 1; // 1980-01-01, the earliest DOS date
+  for (const { name, data } of entries) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const body = Buffer.from(data);
+    const crc = crc32(body);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 6); // flags
+    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt16LE(time, 10);
+    local.writeUInt16LE(date, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(body.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    parts.push(local, nameBuf, body);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(0, 8);
+    cd.writeUInt16LE(0, 10);
+    cd.writeUInt16LE(time, 12);
+    cd.writeUInt16LE(date, 14);
+    cd.writeUInt32LE(crc, 16);
+    cd.writeUInt32LE(body.length, 20);
+    cd.writeUInt32LE(body.length, 24);
+    cd.writeUInt16LE(nameBuf.length, 28);
+    cd.writeUInt32LE(offset, 42);
+    central.push(Buffer.concat([cd, nameBuf]));
+    offset += local.length + nameBuf.length + body.length;
+  }
+  const cdBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  fs.writeFileSync(file, Buffer.concat([...parts, cdBuf, eocd]));
+}
+
+const entries = () => [
+  { name: "a.txt", data: fs.readFileSync(path.join(srcDir, "a.txt")) },
+  { name: "b.txt", data: fs.readFileSync(path.join(srcDir, "b.txt")) },
+];
+
 const zips = [];
 for (const n of [1, 2]) {
   const z = path.join(tmp, `pack${n}.zip`);
-  execFileSync(
-    "powershell",
-    [
-      "-NoProfile",
-      "-Command",
-      `Compress-Archive -Path '${path.join(srcDir, "*")}' -DestinationPath '${z}' -Force`,
-    ],
-    { stdio: "ignore" },
-  );
+  makeZip(z, entries());
   zips.push(z);
 }
 
@@ -59,15 +120,7 @@ check("the entry count is reported, not implied", /2 entries/.test(h1.out), h1.o
 // Changing one byte of content must change the fingerprint.
 fs.writeFileSync(path.join(srcDir, "a.txt"), "alpha!\n");
 const changed = path.join(tmp, "pack3.zip");
-execFileSync(
-  "powershell",
-  [
-    "-NoProfile",
-    "-Command",
-    `Compress-Archive -Path '${path.join(srcDir, "*")}' -DestinationPath '${changed}' -Force`,
-  ],
-  { stdio: "ignore" },
-);
+makeZip(changed, entries());
 const h3 = run([changed]);
 check(
   "a content change moves the fingerprint",

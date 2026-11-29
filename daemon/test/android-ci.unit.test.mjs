@@ -33,10 +33,15 @@ check(
   /if: always\(\)/.test(job) && /androidTest-results/.test(job),
 );
 
-const levels = /api-level: \[([0-9, ]+)\]/.exec(job);
+// A level may be quoted: the platform for API 37 is published as `android-37.0`, so the matrix says
+// "37.0" and the action would otherwise receive the float 37.
+const levels = /api-level: \[([0-9., "' ]+)\]/.exec(job);
 check("the job declares an api-level matrix", levels !== null, levels?.[0]);
 if (levels) {
-  const api = levels[1].split(",").map((s) => Number(s.trim()));
+  const api = levels[1]
+    .split(",")
+    .map((s) => Number(s.trim().replace(/^["']|["']$/g, "")))
+    .filter(Number.isInteger);
   check(`the matrix covers minSdk (${minSdk})`, api.includes(minSdk), JSON.stringify(api));
   check(`the matrix covers targetSdk (${targetSdk})`, api.includes(targetSdk), JSON.stringify(api));
 }

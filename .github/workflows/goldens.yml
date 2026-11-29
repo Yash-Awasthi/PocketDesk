@@ -1,0 +1,27 @@
+name: goldens
+
+# Robolectric's native graphics rasterise text with the host font stack, so the goldens compared on
+# the ubuntu runner are not the ones a Windows machine renders. This records the Linux set from the
+# code; download the artefact into docs/screenshots/golden-linux/ and commit it.
+on:
+  workflow_dispatch:
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Record
+        working-directory: app
+        run: chmod +x gradlew && ./gradlew :app:recordGoldens -Pgolden.record=true --no-daemon
+      - name: Upload goldens
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-linux
+          path: docs/screenshots/golden-linux/*.png
+          retention-days: 14

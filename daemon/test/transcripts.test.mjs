@@ -31,7 +31,9 @@ check(
 
 /** Split a transcript file into its header, stdout and stderr sections. */
 function readTranscript(file) {
-  const text = fs.readFileSync(file, "utf8");
+  // A Windows checkout rewrites these to CRLF; the section markers are compared whole,
+  // so normalize first or every line lands in the header.
+  const text = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
   const lines = text.split("\n");
   const out = { text, header: [], stdout: [], stderr: [], section: "header" };
   for (const line of lines) {
@@ -90,10 +92,14 @@ for (const a of manifest.agents) {
     `${a.id}: version, help and print captured`,
     JSON.stringify(names) === '["help.txt","print.txt","version.txt"]',
   );
-  check(`${a.id}: install path exists`, fs.existsSync(a.installPath));
+  // installPath and diskBytes are provenance from the capture machine, so only their
+  // shape can be checked here; the version is cross-checked against the transcript
+  // headers and the `--version` output below. The capture ran on Windows, so the path
+  // is absolute in Windows terms on every platform running this test.
   check(
-    `${a.id}: package.json version matches manifest`,
-    JSON.parse(fs.readFileSync(path.join(a.installPath, "package.json"), "utf8")).version === a.version,
+    `${a.id}: install path is the package's own directory`,
+    /^([A-Za-z]:[\\/]|\\\\|\/)/.test(a.installPath) &&
+      a.installPath.split(/[\\/]/).filter(Boolean).pop() === a.package.split("/").pop(),
   );
   check(`${a.id}: disk size recorded`, a.diskBytes > 1_000_000);
 }

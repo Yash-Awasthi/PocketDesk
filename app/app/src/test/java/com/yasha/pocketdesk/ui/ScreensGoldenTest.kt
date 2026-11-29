@@ -63,7 +63,7 @@ class ScreensGoldenTest {
         try {
             compose.onRoot().captureRoboImage(file.path)
         } catch (t: Throwable) {
-            throw AssertionError("golden screenshots/$name differs from docs/screenshots/golden/$name", t)
+            throw AssertionError("golden screenshot $name differs from the checked-in PNG at ${File(dir, name).path}", t)
         }
     }
 
