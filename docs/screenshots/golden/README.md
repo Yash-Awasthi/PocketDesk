@@ -26,9 +26,13 @@ A diff fails with the PNG name, for example
 Verify mode never touches the checked-in file; it writes the rejected render under
 `app/app/build/outputs/roborazzi/`.
 
-Goldens are captured on Windows. Robolectric's native graphics can rasterise text
-differently on another OS, so the harness is not wired into the Linux CI job yet; a
-Linux golden set would be a second directory, not a looser comparison.
+There are two sets, because Robolectric's native graphics rasterise text with the host font
+stack: `golden/` is recorded on Windows and `golden-linux/` on the ubuntu runner that
+verifies it. The Gradle build picks the directory by OS, so a local Windows run and CI each
+compare against their own recording, and neither comparison is loosened.
+
+`golden-linux/` is recorded by the `goldens` workflow (`gh workflow run goldens.yml`);
+download its artefact into that directory and commit the PNGs.
 
 ## The pinned configuration
 

@@ -1,5 +1,7 @@
 package com.yasha.pocketdesk
 
+import android.Manifest
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
@@ -7,12 +9,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.yasha.pocketdesk.ui.ChatScreen
 import com.yasha.pocketdesk.ui.ConnectScreen
 import com.yasha.pocketdesk.ui.DeckScreen
 import com.yasha.pocketdesk.ui.SessionsScreen
 import com.yasha.pocketdesk.ui.SshScreen
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +39,22 @@ class ScreensRenderTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /**
+     * Android 17 asks for local network access the first time a screen is composed, because the LAN
+     * dial times out silently without it. On an emulator nobody answers that prompt, the activity
+     * pauses, and Compose's test rule then finds no hierarchy at all, so the permission is granted up
+     * front. Older platforms have no such permission and nothing to grant.
+     */
+    @Before
+    fun grantLocalNetwork() {
+        if (Build.VERSION.SDK_INT < 37) return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(
+            instrumentation.targetContext.packageName,
+            Manifest.permission.ACCESS_LOCAL_NETWORK,
+        )
+    }
 
     private fun render(screen: @Composable () -> Unit) {
         compose.setContent { MaterialTheme { screen() } }

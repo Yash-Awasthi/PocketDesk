@@ -10,8 +10,16 @@ export const REPO = path.dirname(new URL("..", import.meta.url).pathname.replace
 
 const failures = [];
 
+/** Write one line straight to a file descriptor: console output is buffered and can be
+ * lost when a test calls process.exit right after its last check. */
+function write(fd, line) {
+  try {
+    fs.writeSync(fd, line + "\n");
+  } catch {}
+}
+
 export function check(name, cond) {
-  console.log(`${cond ? "PASS" : "FAIL"}  ${name}`);
+  write(1, `${cond ? "PASS" : "FAIL"}  ${name}`);
   if (!cond) failures.push(name);
 }
 
@@ -107,6 +115,7 @@ export function startDaemon(port, cliPort, opts = {}) {
     stdio: ["ignore", "pipe", "pipe"],
   });
   d.stderr.on("data", (x) => process.stderr.write("[daemon!] " + x));
+  d.on("exit", (code, signal) => write(2, `[daemon exit] port ${port} code ${code} signal ${signal}`));
   d.ready = new Promise((resolve, reject) => {
     d.stdout.on("data", (x) => {
       process.stdout.write("[daemon] " + x);
@@ -163,6 +172,9 @@ export function connectRaw(url, _token) {
   const waiters = [];
   const log = [];
   let since = 0;
+  // Without a listener an abrupt socket error is an uncaught exception, and the file dies
+  // with no FAIL line to say why. Name the error instead.
+  ws.on("error", (e) => write(2, `[ws error] ${e?.message ?? e}`));
   ws.on("message", (raw) => {
     let m;
     try {
@@ -222,11 +234,23 @@ export async function openAndHello(port, token = "testtoken") {
   return c;
 }
 
+/** Report a fatal error synchronously and exit. console output is asynchronous on Windows
+ * pipes and is lost when the process exits right after, so a killed file shows no reason. */
+export function fatal(err) {
+  write(2, "TEST ERROR: " + (err?.stack || String(err)));
+  process.exit(1);
+}
+
+// A file that dies this way is reported as failed with no reason otherwise: the default
+// printer is asynchronous on Windows pipes and the process is gone before it flushes.
+process.on("uncaughtException", (e) => fatal(e));
+process.on("unhandledRejection", (e) => fatal(e));
+
 /** Exit with the conventional ALL PASS / FAILED summary. */
 export function finish() {
   if (failures.length) {
-    console.error(`FAILED: ${failures.length} — ${failures.join("; ")}`);
+    write(2, `FAILED: ${failures.length} — ${failures.join("; ")}`);
     process.exit(1);
   }
-  console.log("ALL PASS");
+  write(1, "ALL PASS");
 }

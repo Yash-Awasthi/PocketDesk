@@ -145,8 +145,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 30 is minSdk (the oldest phone the app installs on); 37 is targetSdk.
-        api-level: [30, 37]
+        # 30 is minSdk (the oldest phone the app installs on); 37.0 is targetSdk 37
+        # (the SDK ships 37 as 37.0/37.1/37.2 — there is no bare "android-37" package).
+        # Quoted: an unquoted 37.0 is a YAML float and reaches the action as "37".
+        api-level: [30, "37.0"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6

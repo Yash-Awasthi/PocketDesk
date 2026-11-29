@@ -31,10 +31,12 @@ check("minSdk parsed from build.gradle.kts", Number.isInteger(minSdk) && minSdk 
 check("targetSdk parsed from build.gradle.kts", Number.isInteger(targetSdk) && targetSdk > 0);
 
 const apiMatch = ci.match(/api-level:\s*\[([^\]]+)\]/);
+// A level may be quoted: the platform for API 37 is published as `android-37.0`, so the matrix says
+// "37.0" and the action would otherwise receive the float 37.
 const apiLevels = apiMatch
   ? apiMatch[1]
       .split(",")
-      .map((s) => Number(s.trim()))
+      .map((s) => Number(s.trim().replace(/^["']|["']$/g, "")))
       .filter(Number.isInteger)
   : [];
 check("ci.yml has an api-level matrix", apiLevels.length > 0);

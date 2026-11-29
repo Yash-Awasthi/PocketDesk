@@ -3,7 +3,7 @@
 // against a sandboxed profile dir and skills dir. No real Freebuff app or
 // agent CLI is needed: skills run through the manifest registry, and auth
 // surfaces are derived from file state only (the token is never transmitted).
-import { check, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
+import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -237,7 +237,4 @@ async function main() {
   finish();
 }
 
-main().catch((err) => {
-  console.error("TEST ERROR:", err);
-  process.exit(1);
-});
+main().catch(fatal);
