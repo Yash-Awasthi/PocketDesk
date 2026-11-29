@@ -57,6 +57,7 @@ dependencies {
 // where the baselineProfile dependency and the consumed profile file live.
 tasks.register("generateBaselineProfile") {
     group = "benchmark"
-    description = "Records the baseline profile on a device and writes app/src/main/baseline-prof.txt."
+    description =
+        "Records the baseline profile on a device and writes app/src/main/baselineProfiles/baseline-prof.txt."
     dependsOn(":app:generateBaselineProfile")
 }

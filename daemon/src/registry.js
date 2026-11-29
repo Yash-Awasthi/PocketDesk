@@ -171,18 +171,21 @@ function shell(cmd, timeoutMs = 8000) {
     const [bin, args] = cmdWrap(cmd);
     const p = spawn(bin, args, { windowsHide: true });
     let out = "";
+    // A timeout and a missing binary both end as code -1; only the timeout is worth another try.
+    let timedOut = false;
     const t = setTimeout(() => {
+      timedOut = true;
       p.kill();
-      resolve({ code: -1, out });
+      resolve({ code: -1, out, timedOut });
     }, timeoutMs);
     p.stdout.on("data", (d) => (out += d));
     p.on("close", (code) => {
       clearTimeout(t);
-      resolve({ code: code ?? -1, out });
+      resolve({ code: code ?? -1, out, timedOut });
     });
     p.on("error", () => {
       clearTimeout(t);
-      resolve({ code: -1, out });
+      resolve({ code: -1, out, timedOut });
     });
   });
 }
@@ -219,7 +222,11 @@ async function detect(id) {
     return;
   }
   // `check` is for tools without --version (powershell.exe treats it as a script).
-  const r = await shell(m.check || `${m.bin} --version`);
+  const probe = m.check || `${m.bin} --version`;
+  let r = await shell(probe);
+  // Eight seconds of contention on a loaded runner is not a missing tool, and the answer is kept for
+  // the rest of the daemon's run: one longer deadline before a tool is reported absent.
+  if (r.timedOut) r = await shell(probe, 30_000);
   const ok = r.code === 0 && r.out.trim().length > 0;
   state.set(id, {
     ...state.get(id),

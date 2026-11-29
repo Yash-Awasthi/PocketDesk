@@ -1,6 +1,6 @@
 // SSH tab backing surface — the exact messages the browser client's Profiles,
 // Keys, Known-hosts and Servers sections send, checked against a live daemon.
-import { check, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
+import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 
 const tmp = makeTmp("rh-sshui-");
 
@@ -130,7 +130,4 @@ async function main() {
   finish();
 }
 
-main().catch((err) => {
-  console.error("TEST ERROR:", err);
-  process.exit(1);
-});
+main().catch(fatal);

@@ -106,11 +106,16 @@ check(`daemon/package.json mirrors VERSION (${pkgVersion})`, pkgVersion === vers
 
 const releaseScript = path.join(REPO, "daemon/scripts/release.mjs");
 const runRelease = (...args) => {
+  // The gate falls back to GITHUB_REF_NAME, which CI sets to the branch. Drop it so
+  // "no tag" really means no tag, on a runner and on a laptop alike.
+  const env = { ...process.env };
+  delete env.GITHUB_REF_NAME;
   try {
     const out = execFileSync(process.execPath, [releaseScript, ...args], {
       cwd: path.join(REPO, "daemon"),
       encoding: "utf8",
       timeout: 30_000,
+      env,
       stdio: ["ignore", "pipe", "pipe"],
     });
     return { code: 0, out };

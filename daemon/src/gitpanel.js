@@ -8,6 +8,7 @@
  */
 
 import { execFile } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 const TIMEOUT_MS = 10_000;
@@ -55,24 +56,41 @@ function gitCode(cwd, args) {
 /**
  * Resolve requested paths against the repo root, refusing anything that leaves it.
  * Shared with the handlers so they can reject a bad path before proposing it.
+ *
+ * Both sides go through realpath first: git reports the long form of a Windows 8.3
+ * path and the resolved form of a symlinked tmp dir on macOS, while the caller
+ * passes whatever the phone was given, and a textual comparison then reads an
+ * inside file as outside.
  */
 export async function resolveRepoPaths(cwd, paths) {
   const list = (Array.isArray(paths) ? paths : [paths])
     .map((p) => String(p ?? ""))
     .filter((p) => p.trim().length > 0);
   if (list.length === 0) return { ok: false, error: "no paths given" };
+  const real = (p) => {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
   const rootR = await git(cwd, ["rev-parse", "--show-toplevel"]);
   if (!rootR.ok) return { ok: false, error: rootR.error };
-  const root = rootR.out.trim();
+  const root = real(rootR.out.trim());
+  const base = real(cwd);
   const abs = [];
   for (const p of list) {
-    const a = path.resolve(cwd, p);
+    const a = real(path.resolve(base, p));
     const rel = path.relative(root, a);
     if (rel === "") {
       return { ok: false, error: "refusing the repository root; name files, not the repo" };
     }
     if (path.isAbsolute(rel) || rel === ".." || rel.startsWith(".." + path.sep)) {
-      return { ok: false, error: `path is outside the repository: ${a}` };
+      // Name the path the caller gave as well as the resolved one: on Windows realpath turns
+      // RUNNER~1 into runneradmin, and the phone only knows what it sent.
+      const given = path.resolve(base, p);
+      const named = given === a ? a : `${given} (${a})`;
+      return { ok: false, error: `path is outside the repository: ${named}` };
     }
     abs.push(a);
   }

@@ -4,7 +4,7 @@
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { REPO, check, finish, makeTmp, startDaemon } from "./helpers.mjs";
-import { parseTaskXml, taskXml } from "../src/status.js";
+import { parseTaskXml, taskXml, isElevated } from "../src/status.js";
 
 // 1. The task definition is read, not assumed.
 const limited = parseTaskXml(
@@ -46,9 +46,12 @@ check("the data folder is the one in use", lines[4] === `data: ${home}`);
 check("a daemon that is not running is reported as not running", lines[5] === "running: no");
 if (process.platform === "win32") {
   const task = parseTaskXml(taskXml());
+  // With no task installed the line reports this shell's token, which is what a person
+  // reading --status on a machine without autostart needs to know.
+  const elevated = task ? task.elevated : isElevated();
   check(
     "the elevated line matches the registered task",
-    lines[0].startsWith(`elevated: ${task?.elevated ? "yes" : "no"}`),
+    lines[0].startsWith(`elevated: ${elevated ? "yes" : "no"}`),
   );
   check(
     "the restart line matches the registered task",

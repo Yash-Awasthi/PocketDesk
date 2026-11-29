@@ -2,7 +2,7 @@
 // (format-claude-stream inspiration): feed raw agent JSONL over the wire, get
 // back typed/structured messages, token stats, pending-tool tracking, reset.
 // Fully in-memory — deterministic, no external processes.
-import { check, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
+import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 
 const tmp = makeTmp("rh-t-");
 
@@ -115,7 +115,4 @@ async function main() {
   finish();
 }
 
-main().catch((err) => {
-  console.error("TEST ERROR:", err);
-  process.exit(1);
-});
+main().catch(fatal);

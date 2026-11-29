@@ -13,12 +13,15 @@ From `app/`, with an arm64 device attached and the app linked to a PocketDesk PC
 ```
 
 That runs the generator test in `:benchmark`, walks the app's screens on the device and writes
-`app/src/main/baseline-prof.txt`. The file is a source file, not a build output, so the regenerated
-profile is a reviewable diff; commit it with the change that caused it. `:benchmark` forwards the
-task to `:app:generateBaselineProfile`, which the AndroidX baseline-profile plugin creates on the
-app because the app owns the profile it consumes. The plugin normally writes into
+`app/src/main/baselineProfiles/baseline-prof.txt`. The file is a source file, not a build output, so
+the regenerated profile is a reviewable diff; commit it with the change that caused it. `:benchmark`
+forwards the task to `:app:generateBaselineProfile`, which the AndroidX baseline-profile plugin
+creates on the app because the app owns the profile it consumes. The plugin normally writes into
 `src/<variant>/generated/baselineProfiles`; this project sets `baselineProfileOutputDir` so the file
-lands in `src/main` and therefore applies to every variant, the benchmark one included.
+lands in the `baselineProfiles` directory of `src/main` and therefore applies to every variant, the
+benchmark one included. That directory is the one AGP reads profile rules from, so it must hold
+nothing else: pointed at `src/main` itself, the merge task reads the manifest and the sources as
+profile rules and fails.
 
 Then measure:
 
@@ -82,7 +85,8 @@ build, so it is not a supported substitute here.
 
 ## Applying the profile
 
-AGP packages `src/main/baseline-prof.txt` into the APK as `assets/dexopt/baseline.prof`; the
+AGP packages `src/main/baselineProfiles/baseline-prof.txt` into the APK as
+`assets/dexopt/baseline.prof`; the
 benchmark's profiled variant measures exactly that packaged profile. Applying it at install time for
 a sideloaded APK on API 30-31 additionally needs the `androidx.profileinstaller` library, which the
 app does not depend on yet. That dependency is a one-line app change and belongs with the first

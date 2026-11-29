@@ -20,7 +20,7 @@ benchmark run therefore never records a profile, and a generation run never meas
 cd app
 ./gradlew :benchmark:assembleBenchmarkRelease        # compiles all three sources (no device)
 ./gradlew :benchmark:tasks --all                     # lists every task, including the generator
-./gradlew :benchmark:generateBaselineProfile         # needs a device; writes app/src/main/baseline-prof.txt
+./gradlew :benchmark:generateBaselineProfile         # needs a device; writes app/src/main/baselineProfiles/baseline-prof.txt
 ./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest  # needs a device; prints the metrics
 ```
 

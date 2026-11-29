@@ -96,7 +96,7 @@ java {
 }
 
 dependencies {
-    // The device-only generator test that fills app/src/main/baseline-prof.txt.
+    // The device-only generator test that fills app/src/main/baselineProfiles/baseline-prof.txt.
     baselineProfile(project(":benchmark"))
 
     implementation(platform(libs.compose.bom))
@@ -150,7 +150,12 @@ dependencies {
 // Golden screenshots of the five screens live in the repo, beside the hand-shot baselines:
 // a diff is reviewable, and the test only compares. The directory is passed in because a unit
 // test's working directory is this module, not the repo root.
-val goldenDir = rootDir.resolve("../docs/screenshots/golden")
+//
+// One set per OS: Robolectric's native graphics rasterise text with the host font stack, so a
+// Windows render never matches the same screen on the Linux runner. Both are recorded from the
+// code by `recordGoldens`; neither is compared with a tolerance.
+val goldenDirName = if (System.getProperty("os.name").lowercase().contains("win")) "golden" else "golden-linux"
+val goldenDir = rootDir.resolve("../docs/screenshots/$goldenDirName")
 
 // Verify by default: a plain test run must never rewrite a golden, or a red diff could be
 // "fixed" by running the tests again. Recording is the opt-in -Pgolden.record=true flag.
@@ -161,6 +166,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("golden.dir", goldenDir.absolutePath)
     systemProperty("roborazzi.test.record", recordRequested.toString())
     systemProperty("roborazzi.test.verify", (!recordRequested).toString())
+    // Recording has to execute the tests: an up-to-date or cached task writes no PNGs.
+    if (recordRequested) {
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
 }
 
 tasks.register("verifyGoldens") {
@@ -170,8 +180,10 @@ tasks.register("verifyGoldens") {
 }
 
 val goldenRecordFlag = tasks.register("checkGoldenRecordFlag") {
+    // A Provider is configuration-cache safe; capturing the script's `recordRequested` is not.
+    val requested = providers.gradleProperty("golden.record")
     doLast {
-        check(recordRequested) {
+        check(requested.orNull == "true") {
             "recordGoldens rewrites checked-in PNGs; pass -Pgolden.record=true to opt in"
         }
     }
@@ -179,7 +191,7 @@ val goldenRecordFlag = tasks.register("checkGoldenRecordFlag") {
 
 tasks.register("recordGoldens") {
     group = "verification"
-    description = "Rewrites docs/screenshots/golden; only with -Pgolden.record=true. Review the PNGs after."
+    description = "Rewrites docs/screenshots/$goldenDirName; only with -Pgolden.record=true. Review the PNGs after."
     dependsOn(goldenRecordFlag, "testDebugUnitTest")
 }
 
@@ -193,11 +205,13 @@ tasks.withType<CyclonedxDirectTask>().configureEach {
 }
 
 // A source profile, not a build output: a regenerated file is a reviewable diff, and AGP applies
-// src/main/baseline-prof.txt to every variant, the benchmark one included. The plugin writes into
-// src/<variant>/, so the output dir climbs one level back to the main source set.
+// src/main/baselineProfiles/baseline-prof.txt to every variant, the benchmark one included. The
+// plugin writes into src/<variant>/, so the output dir climbs one level back to the main source set.
+// It has to name a directory that holds profiles and nothing else: pointed at src/main itself, the
+// merge task reads every file in the source set as profile rules and stops on the manifest.
 baselineProfile {
     saveInSrc = true
-    baselineProfileOutputDir = "../main"
+    baselineProfileOutputDir = "../main/baselineProfiles"
 }
 
 apply(from = rootDir.resolve("gradle/build-timings.gradle.kts"))

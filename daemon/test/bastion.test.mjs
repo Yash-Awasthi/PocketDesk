@@ -1,7 +1,7 @@
 // SSH bastion + advanced SSH server + multi-protocol client: the protocol
 // surfaces from sshportal/bifroest/cardea (ssh_bastion, advanced_ssh_server)
 // and haven-ssh-client (ssh_vnc_client). In-memory and deterministic.
-import { check, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
+import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 import ssh2 from "ssh2";
 import { generateKeyPair as edPair } from "../src/advanced_ssh_server.js";
 
@@ -416,7 +416,4 @@ async function main() {
   finish();
 }
 
-main().catch((err) => {
-  console.error("TEST ERROR:", err);
-  process.exit(1);
-});
+main().catch(fatal);

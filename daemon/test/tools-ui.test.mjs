@@ -3,7 +3,7 @@
 // this repository as the git subject.
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { check, finish, makeTmp, openAndHello, REPO, startDaemon, teardown } from "./helpers.mjs";
+import { check, fatal, finish, makeTmp, openAndHello, REPO, startDaemon, teardown } from "./helpers.mjs";
 
 const tmp = makeTmp("rh-ui-");
 
@@ -103,7 +103,4 @@ async function main() {
   finish();
 }
 
-main().catch((err) => {
-  console.error("TEST ERROR:", err);
-  process.exit(1);
-});
+main().catch(fatal);

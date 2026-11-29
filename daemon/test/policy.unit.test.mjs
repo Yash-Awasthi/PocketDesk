@@ -13,6 +13,9 @@ const reg = `HKCU\\SOFTWARE\\PocketDesk\\PolicyTest-${process.pid}`;
 process.env.RH_POLICY_REG = reg;
 process.env.RH_POLICY_JSON = json;
 
+// The registry half only exists on Windows; elsewhere policy.js writes the JSON copy alone.
+const IS_WIN = process.platform === "win32";
+
 const policy = await import("../src/policy.js");
 
 function regDeleteAll() {
@@ -51,7 +54,7 @@ try {
   }
 
   // 2. Registry 0, one key at a time, read back through `reg query` for real.
-  for (const name of policy.POLICY_KEYS) {
+  for (const name of IS_WIN ? policy.POLICY_KEYS : []) {
     regDeleteAll();
     fs.rmSync(json, { force: true });
     execFileSync("reg", ["add", reg, "/v", name, "/t", "REG_DWORD", "/d", "0", "/f"], {
@@ -78,20 +81,22 @@ try {
 
   // 4. The stricter store wins, and 1 in the other store does not re-enable it.
   fs.writeFileSync(json, JSON.stringify({ AllowWebcam: 0 }));
-  execFileSync("reg", ["add", reg, "/v", "AllowWebcam", "/t", "REG_DWORD", "/d", "1", "/f"], {
-    stdio: "ignore",
-    windowsHide: true,
-  });
+  if (IS_WIN)
+    execFileSync("reg", ["add", reg, "/v", "AllowWebcam", "/t", "REG_DWORD", "/d", "1", "/f"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
   {
     const st = policy.currentPolicy({ fresh: true });
     check("registry 1 does not override policy.json 0", st.AllowWebcam.allowed === false);
     check("the refusal names policy.json", st.AllowWebcam.source === json);
   }
   // 5. Both stores at 1 is an explicit on.
-  execFileSync("reg", ["add", reg, "/v", "AllowWebcam", "/t", "REG_DWORD", "/d", "1", "/f"], {
-    stdio: "ignore",
-    windowsHide: true,
-  });
+  if (IS_WIN)
+    execFileSync("reg", ["add", reg, "/v", "AllowWebcam", "/t", "REG_DWORD", "/d", "1", "/f"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
   fs.writeFileSync(json, JSON.stringify({ AllowWebcam: 1 }));
   {
     const st = policy.currentPolicy({ fresh: true });
@@ -137,7 +142,7 @@ try {
       policy.currentPolicy({ fresh: true })[name].allowed === false,
     );
     check(`setKey ${name}=0 wrote policy.json`, policy.jsonValues()[name] === 0);
-    check(`setKey ${name}=0 wrote the registry`, policy.registryValues()[name] === 0);
+    if (IS_WIN) check(`setKey ${name}=0 wrote the registry`, policy.registryValues()[name] === 0);
     policy.resetKey(name, { requireAdmin: false });
     check(`resetKey ${name} turns it back on`, policy.currentPolicy({ fresh: true })[name].allowed === true);
   }
@@ -230,7 +235,7 @@ try {
       set.code === 0 &&
         policy.currentPolicy({ fresh: true })[name].allowed === false &&
         policy.jsonValues()[name] === 0 &&
-        policy.registryValues()[name] === 0,
+        (!IS_WIN || policy.registryValues()[name] === 0),
     );
     const reset = runPolicy(["reset", name], { admin: true });
     check(
