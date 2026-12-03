@@ -25,7 +25,7 @@
   "dependencies": {
     "node-pty": "1.1.0",
     "ssh2": "^1.17.0",
-    "ws": "^8.22.0"
+    "ws": "^8.23.1"
   },
   "allowScripts": {
     "node-pty@1.1.0": true
