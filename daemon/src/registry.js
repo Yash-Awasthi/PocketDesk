@@ -1,6 +1,8 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const IS_WIN = process.platform === "win32";
@@ -300,17 +302,87 @@ export const ready = new Promise((resolve) => {
 export async function scanAll(broadcast) {
   loadManifests();
   await Promise.all([...registry.keys()].map(detect));
+  writeCache();
   broadcast({ type: "manifests", items: list() });
   firstScan();
 }
 
+// Last run's answers, so a restart is ready in milliseconds instead of after ~60 version probes.
+// The full scan still runs behind it and broadcasts any change a few seconds later.
+export const cacheFile = () =>
+  path.join(process.env.RH_HOME || path.join(os.homedir(), ".pocketdesk"), "registry-cache.json");
+
+/** Where probes resolve their binaries from: a different PATH or manifest folder means a fresh scan. */
+const envKey = () =>
+  createHash("sha256")
+    .update(`${userDir}|${process.env.PATH || process.env.Path || ""}`)
+    .digest("hex");
+
+/** What a result depends on: the probe command, or the path a GUI app is found at. */
+const probeKey = (m) => (m.adapter === "gui" ? `gui:${guiPath(m)}` : m.check || `${m.bin} --version`);
+
+function writeCache() {
+  const out = {};
+  for (const [id, m] of registry) {
+    const s = state.get(id);
+    if (s && typeof s.installed === "boolean")
+      out[id] = { key: probeKey(m), installed: s.installed, version: s.version ?? null };
+  }
+  try {
+    const file = cacheFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ v: 1, env: envKey(), items: out }));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch {
+    // A read-only or missing home only costs the next start its warm answer.
+  }
+}
+
+/** Seeds state from the cache when it covers every manifest with an unchanged probe; false otherwise. */
+export function seedFromCache() {
+  let cached;
+  try {
+    cached = JSON.parse(fs.readFileSync(cacheFile(), "utf8"));
+  } catch {
+    return false;
+  }
+  const items =
+    cached?.v === 1 && cached.env === envKey() && cached.items && typeof cached.items === "object"
+      ? cached.items
+      : null;
+  if (!items || !registry.size) return false;
+  for (const [id, m] of registry) {
+    const c = items[id];
+    if (!c || c.key !== probeKey(m) || typeof c.installed !== "boolean") return false;
+  }
+  for (const id of registry.keys()) {
+    const c = items[id];
+    // A probe that already answered this run wins over the cached line.
+    if (typeof state.get(id)?.installed !== "boolean")
+      state.set(id, { ...state.get(id), installing: false, installed: c.installed, version: c.version });
+  }
+  return true;
+}
+
 // One shared scan: the readiness probe and the startup fallback must not each spawn 60 probes.
 let inflight = null;
+let warmTried = false;
 export function scan(broadcast) {
   if (!inflight)
     inflight = scanAll(broadcast).finally(() => {
       inflight = null;
     });
+  // First scan of the process only: scanAll has loaded the manifests synchronously by now.
+  if (!warmTried) {
+    warmTried = true;
+    if (seedFromCache()) {
+      // Nobody awaits the full scan now; a failure in it is logged, not left unhandled.
+      inflight.catch((e) => console.error(`[registry] background scan failed: ${e?.message || e}`));
+      broadcast({ type: "manifests", items: list() });
+      firstScan();
+      return Promise.resolve();
+    }
+  }
   return inflight;
 }
 
