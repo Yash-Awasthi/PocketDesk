@@ -45,17 +45,30 @@ class ShareService : Service() {
             if (intent?.action == ACTION_STOP) stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        try {
+            startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } catch (_: RuntimeException) {
+            // A consent Android no longer honours (stale token, revoked): nothing is shared.
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
-        val p = data?.let { getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0), it) }
+        val p = data?.let { runCatching { getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0), it) }.getOrNull() }
         if (p == null) { stopSelf(); return START_NOT_STICKY }
         projection = p
         p.registerCallback(object : MediaProjection.Callback() {
             // The owner stopped it from the status bar chip or the lock screen.
             override fun onStop() { stopSelf() }
         }, main)
-        size = captureSize()
-        val enc = Encoder(size, BITRATE, sink::send).also { encoder = it }
+        val enc = try {
+            size = captureSize()
+            Encoder(size, BITRATE, sink::send)
+        } catch (_: Exception) {
+            // No encoder for this screen (codec busy or size refused): end the share instead of the app.
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        encoder = enc
         PhoneShare.started(size.first, size.second)
         display = p.createVirtualDisplay("PocketDesk", size.first, size.second, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, enc.surface, null, null)
@@ -69,7 +82,8 @@ class ShareService : Service() {
             if (!Root.available()) return@Thread
             main.post {
                 if (PhoneShare.service !== this) return@post
-                panes = RootPanes(this, size)
+                // su can vanish between the check and the launch; the share goes on without panes.
+                panes = runCatching { RootPanes(this, size) }.getOrNull()
                 ControlService.instance?.sendApps()
             }
         }.start()
@@ -81,11 +95,13 @@ class ShareService : Service() {
         override fun onDisplayRemoved(id: Int) {}
         override fun onDisplayChanged(id: Int) {
             if (id != Display.DEFAULT_DISPLAY || display == null) return
-            val next = captureSize()
+            val next = runCatching { captureSize() }.getOrNull() ?: return
             if (next == size) return
+            // Keeps the old stream rather than crash when the new size has no encoder.
+            val enc = runCatching { Encoder(next, BITRATE, sink::send) }.getOrNull() ?: return
             size = next
             val old = encoder
-            val enc = Encoder(next, BITRATE, sink::send).also { encoder = it }
+            encoder = enc
             display?.resize(next.first, next.second, resources.displayMetrics.densityDpi)
             display?.surface = enc.surface
             old?.stop()
@@ -184,9 +200,14 @@ class Encoder(size: Pair<Int, Int>, bitrate: Int, private val sink: (Int, ByteAr
             setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)
         }
-        codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        surface = codec.createInputSurface()
-        codec.start()
+        surface = try {
+            codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.createInputSurface().also { codec.start() }
+        } catch (e: Exception) {
+            // Hardware encoders are few; a failed one must not stay claimed.
+            runCatching { codec.release() }
+            throw e
+        }
         drain = Thread({
             val info = MediaCodec.BufferInfo()
             try {

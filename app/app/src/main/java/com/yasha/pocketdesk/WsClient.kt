@@ -92,7 +92,7 @@ class WsClient(
     @Volatile private var userClosed = false
     /** Bumped by close(): a failure from an older link that reaches the main thread late is dropped. */
     @Volatile private var linkGen = 0
-    private val reconnectScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+    private val reconnectScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob() + logFailures)
     private val policy = ReconnectPolicy()
     /** Last output seq seen per session, for missed-output backfill on reattach. */
     private val lastSeq = HashMap<String, Long>()
@@ -378,12 +378,13 @@ class WsClient(
         if (url.startsWith("iroh://")) {
             lateinit var link: IrohLink
             link = IrohLink(url.removePrefix("iroh://"),
-                onText = { text -> if (irohLink.get() === link) handle(text) },
+                onText = { text -> if (irohLink.get() === link) handle(text) { irohLink.get() === link } },
                 onVideo = { pkt -> if (irohLink.get() === link) onVideoPacket(pkt) },
                 onPath = { p -> if (irohLink.get() === link) route = "iroh $p" },
                 onClosed = { code, reason ->
-                    keepalive?.cancel(); keepalive = null
-                    if (irohLink.compareAndSet(link, null)) {
+                    // Only the current link's end counts; an old one closing must not stop the new keepalive.
+                    if (irohLink.compareAndSet(link, null)) onMain {
+                        keepalive?.cancel(); keepalive = null
                         pauseTransfers()
                         // Same rule as the socket path: a 4xxx refusal must not be retried.
                         if (code != null) {
@@ -443,9 +444,14 @@ class WsClient(
      *  pong does not come back within [KEEPALIVE_TIMEOUT_MS]. Only started once the link is up. */
     private fun startKeepalive() {
         keepalive?.cancel()
-        keepalive = reconnectScope.launch {
+        // A ping left unanswered by the previous link must not time out this one.
+        _awaitingPong = false
+        // On main, like close() and connect(), so dropLink cannot interleave with them.
+        keepalive = reconnectScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             while (true) {
                 kotlinx.coroutines.delay(KEEPALIVE_INTERVAL_MS)
+                // Before the welcome the socket is unauthenticated (or waiting on the trust prompt): no pings yet.
+                if (status != Status.Connected) continue
                 val now = System.currentTimeMillis()
                 if (_awaitingPong && now - _pingAt > KEEPALIVE_TIMEOUT_MS) {
                     keepalive = null
@@ -499,47 +505,60 @@ class WsClient(
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (webSocket !== socket.get()) return
             val tm = collectingTm
-            if (tm != null) {
-                val fp = tm.seen
-                if (fp == null) {
-                    webSocket.close(4000, "no certificate presented")
-                    status = Status.Disconnected
-                    lastError = "server presented no certificate"
-                    return
+            if (tm == null) hello?.let { webSocket.send(it) }
+            onMain {
+                if (webSocket !== socket.get()) return@onMain
+                if (tm != null) {
+                    val fp = tm.seen
+                    if (fp == null) {
+                        webSocket.close(4000, "no certificate presented")
+                        status = Status.Disconnected
+                        lastError = "server presented no certificate"
+                        return@onMain
+                    }
+                    status = Status.AwaitingTrust
+                    events.tryEmit(RhEvent.TrustNeeded(fp))
                 }
-                status = Status.AwaitingTrust
-                events.tryEmit(RhEvent.TrustNeeded(fp))
-            } else {
-                hello?.let { webSocket.send(it) }
+                startKeepalive()
             }
-            startKeepalive()
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (!socket.compareAndSet(webSocket, null)) return
-            lastError = friendly(t)
-            pauseTransfers()
-            keepalive?.cancel(); keepalive = null
-            scheduleReconnect()
+            onMain {
+                lastError = friendly(t)
+                pauseTransfers()
+                keepalive?.cancel(); keepalive = null
+                scheduleReconnect()
+            }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (!socket.compareAndSet(webSocket, null)) return
-            pauseTransfers()
-            // 4xxx are the daemon's auth refusals (bad token, revoked, timeout,
-            // rate limit): retrying spends the IP's 5-attempt budget and locks it out.
-            if (code >= 4000) {
-                lastError = reason.ifEmpty { "refused by server ($code)" }
-                totpNeeded = code == 4011
-                passwordNeeded = code == 4012
-                status = Status.Disconnected
-                return
+            onMain {
+                pauseTransfers()
+                keepalive?.cancel(); keepalive = null
+                // 4xxx are the daemon's auth refusals (bad token, revoked, timeout,
+                // rate limit): retrying spends the IP's 5-attempt budget and locks it out.
+                if (code >= 4000) {
+                    lastError = reason.ifEmpty { "refused by server ($code)" }
+                    totpNeeded = code == 4011
+                    passwordNeeded = code == 4012
+                    status = Status.Disconnected
+                    return@onMain
+                }
+                scheduleReconnect()
             }
-            scheduleReconnect()
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (webSocket === socket.get()) handle(text)
+            if (webSocket === socket.get()) handle(text) { webSocket === socket.get() }
+        }
+
+        // The peer's close frame is answered, so onClosed (and the 4xxx refusal handling) always follows.
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            // 1000, not the peer's code: OkHttp throws on the reserved 1005 a bare close frame reports.
+            webSocket.close(1000, null)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
@@ -753,7 +772,8 @@ class WsClient(
     fun desktopHWheel(delta: Int) = control(Proto.desktopMouse(null, null, null, null, hwheel = delta))
     fun desktopType(text: String) = control(Proto.desktopType(text))
     // ── clippy: Ctrl+C from apps with their own clipboard ──
-    fun clippyStart() = send(Proto.clippyStart())    fun clippyStop() = send(Proto.clippyStop())
+    fun clippyStart() = send(Proto.clippyStart())
+    fun clippyStop() = send(Proto.clippyStop())
     fun clippyStatus() = send(Proto.clippyStatus())
     fun clippyInstall() = send(Proto.clippyInstall())
     fun clippySetDir(dir: String) = send(Proto.clippySetDir(dir))
@@ -832,6 +852,11 @@ class WsClient(
         onProgress: (transferred: Long, total: Long?) -> Unit,
         onDone: (error: String?) -> Unit,
     ) {
+        // The transfer table is main-thread only; pickers and the Files provider call from their own threads.
+        if (android.os.Looper.myLooper() !== android.os.Looper.getMainLooper()) {
+            mainHandler.post { downloadFile(remotePath, sink, onProgress, onDone) }
+            return
+        }
         transfers[remotePath] = Transfer.Download(remotePath, sink, onProgress, onDone)
         readFileChunk(remotePath, 0)
     }
@@ -844,7 +869,11 @@ class WsClient(
         onProgress: (Long) -> Unit,
         onDone: (error: String?) -> Unit,
     ) {
-        val stream = openSource()
+        if (android.os.Looper.myLooper() !== android.os.Looper.getMainLooper()) {
+            mainHandler.post { uploadFile(remotePath, openSource, sizeHint, onProgress, onDone) }
+            return
+        }
+        val stream = runCatching { openSource() }.getOrNull()
         if (stream == null) {
             onDone("could not open selected file")
             return
@@ -978,10 +1007,46 @@ class WsClient(
     fun writeFileChunk(path: String, chunkB64: String, append: Boolean): Boolean =
         send(Proto.fwrite(path, chunkB64, append))
 
-    private fun handle(text: String) {
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    /** Runs [block] on the main thread, unless close() or connect() started another link meanwhile. */
+    private fun onMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() === android.os.Looper.getMainLooper()) return block()
+        val gen = linkGen
+        mainHandler.post { if (gen == linkGen) block() }
+    }
+
+    /**
+     * Parsed on the transport's thread, applied on the main one: the transfer table, session maps,
+     * UI callbacks and read-modify-write state below are main-thread only. [live] drops a message
+     * from a link that was replaced while it waited.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun handle(text: String, live: () -> Boolean = { true }) {
         val m = runCatching {
             Json.parseToJsonElement(text) as? JsonObject
         }.getOrNull() ?: return
+        if (android.os.Looper.myLooper() === android.os.Looper.getMainLooper()) return dispatch(m)
+        // Pointer reports and still frames come at the PC's rate and only the newest matters: a busy UI
+        // thread gets one of each instead of a backlog (frames are ~250 KB) that grows all session.
+        str(m, "type")?.let { latest[it] }?.let { slot ->
+            if (slot.getAndSet(m) == null) mainHandler.post { slot.getAndSet(null)?.let { if (live()) dispatch(it) } }
+            return
+        }
+        mainHandler.post { if (live()) dispatch(m) }
+    }
+
+    private val latest = listOf("desktop_cursor", "desktop_frame")
+        .associateWith { java.util.concurrent.atomic.AtomicReference<JsonObject?>(null) }
+
+    private fun dispatch(m: JsonObject) {
+        // A malformed or unexpected message from the PC is skipped, never allowed to end the app.
+        try { applyMessage(m) } catch (e: Exception) {
+            android.util.Log.w("PocketDesk", "skipped message ${str(m, "type")}", e)
+        }
+    }
+
+    private fun applyMessage(m: JsonObject) {
         when (val type = str(m, "type")) {
             "welcome" -> {
                 str(m, "deviceToken")?.let { t ->
@@ -1317,7 +1382,8 @@ class WsClient(
                 val pic = if (fx != null && fy != null) desktopCalibration?.toPicture(fx, fy) ?: (fx to fy) else null
                 desktopCursor = DesktopCursor(x, y, str(m, "shape") ?: "arrow", pic?.first, pic?.second)
             }
-            "desktop_monitors" -> if (bool(m, "ok") == true) {                desktopMonitors = (m["monitors"] as? JsonArray)?.mapIndexed { i, e ->
+            "desktop_monitors" -> if (bool(m, "ok") == true) {
+                desktopMonitors = (m["monitors"] as? JsonArray)?.mapIndexed { i, e ->
                     val o = e as? JsonObject
                     val w = (o?.get("w") as? JsonPrimitive)?.intOrNull
                     val h = (o?.get("h") as? JsonPrimitive)?.intOrNull

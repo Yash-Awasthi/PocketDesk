@@ -55,7 +55,10 @@ const unhandled = [...sent].filter((t) => !handled.has(t));
 check(`every type the app sends has a daemon handler${unhandled.length ? ": missing " + unhandled.join(", ") : ""}`, unhandled.length === 0);
 
 const ws = fs.readFileSync(path.join(APP, "WsClient.kt"), "utf8");
-const body = ws.slice(ws.indexOf("private fun handle(text: String)"));
+// The message switch: parsing happens in handle(), the per-type branches on the main thread in applyMessage().
+const anchor = ws.indexOf("private fun applyMessage(");
+check("WsClient.kt has its message switch, applyMessage()", anchor >= 0);
+const body = ws.slice(anchor);
 const received = new Set();
 for (const m of body.matchAll(/^ {12}("[a-z_]+"(?:, "[a-z_]+")*) ->/gm)) {
   for (const t of m[1].matchAll(/"([a-z_]+)"/g)) received.add(t[1]);

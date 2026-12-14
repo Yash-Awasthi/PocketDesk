@@ -166,13 +166,11 @@ class MainActivity : ComponentActivity() {
         val client = Link.client
         LaunchedEffect(client.issuedToken) {
             val (url, token) = client.issuedToken ?: return@LaunchedEffect
-            val book = ServerBook(applicationContext)
-            book.save(book.load().map { if (it.url == url || it.fallback == url) it.copy(token = token) else it })
+            updateBook { if (it.url == url || it.fallback == url) it.copy(token = token) else it }
         }
         LaunchedEffect(client.irohUpdate) {
             val (url, fallback) = client.irohUpdate ?: return@LaunchedEffect
-            val book = ServerBook(applicationContext)
-            book.save(book.load().map { if (it.url == url) it.copy(fallback = fallback) else it })
+            updateBook { if (it.url == url) it.copy(fallback = fallback) else it }
         }
         LaunchedEffect(client) {
             client.events.collect { ev ->
@@ -356,7 +354,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Rewrites saved PCs off the main thread; an unreadable book (empty load) is never written back over the real one. */
+    private suspend fun updateBook(change: (ServerEntry) -> ServerEntry) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        // One welcome can carry a token and an iroh address at once: serialised, neither update is lost.
+        synchronized(bookLock) {
+            val book = ServerBook(applicationContext)
+            val list = book.load()
+            if (list.isNotEmpty()) book.save(list.map(change))
+        }
+    }
+
     companion object {
+        private val bookLock = Any()
+
         @Volatile
         var foreground: Boolean = true
     }

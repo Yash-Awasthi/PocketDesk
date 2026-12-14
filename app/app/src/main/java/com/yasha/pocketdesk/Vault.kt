@@ -15,15 +15,20 @@ object Vault {
     private const val ALIAS = "pocketdesk-vault"
     private const val SUFFIX = ".sealed"
 
-    private fun key(): SecretKey {
+    @Volatile private var cached: SecretKey? = null
+
+    // Loading the Keystore costs milliseconds per call; the handle stays valid for the process.
+    @Synchronized private fun key(): SecretKey {
+        cached?.let { return it }
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        val k = (ks.getKey(ALIAS, null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .build())
         }.generateKey()
+        cached = k
+        return k
     }
 
     private fun seal(plain: String): String {
@@ -43,7 +48,13 @@ object Vault {
         return prefs.getString(name, null)?.also { put(prefs, name, it) }
     }
 
-    fun put(prefs: SharedPreferences, name: String, value: String) {
-        prefs.edit().putString(name + SUFFIX, seal(value)).remove(name).apply()
+    /** False when the Keystore refused; the previous value stays, so a failure never crashes or wipes it. */
+    fun put(prefs: SharedPreferences, name: String, value: String): Boolean {
+        val sealed = try { seal(value) } catch (e: Exception) {
+            android.util.Log.e("PocketDesk", "vault: could not seal $name", e)
+            return false
+        }
+        prefs.edit().putString(name + SUFFIX, sealed).remove(name).apply()
+        return true
     }
 }
