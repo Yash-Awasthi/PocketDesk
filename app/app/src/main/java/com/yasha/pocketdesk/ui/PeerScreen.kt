@@ -190,6 +190,9 @@ private fun peerVideo(ctx: android.content.Context) = TextureView(ctx).apply {
         var player: H264Player? = null
         var surface: Surface? = null
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+            // A returning surface replaces the decoder; the old one must not keep running beside it.
+            player?.release()
+            surface?.release()
             val s = Surface(st).also { surface = it }
             val p = H264Player(s, onSize = { _, _ -> }, onLost = { Peer.requestKeyframe() })
             player = p

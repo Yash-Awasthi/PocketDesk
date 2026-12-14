@@ -107,7 +107,8 @@ class IrohLink(
                     when (p[0].toInt() and 3) {
                         0 -> configs[slot] = p
                         1 -> {
-                            streams.remove(slot)?.let { old -> runCatching { old.finish() } }
+                            // Finished, then its native handle freed: a keyframe a second would otherwise leak one each.
+                            streams.remove(slot)?.let { old -> runCatching { old.finish() }; runCatching { old.close() } }
                             conn?.openUni()?.also { s ->
                                 s.writeAll(java.nio.ByteBuffer.allocate(4).putInt(++gop).array())
                                 configs[slot]?.let { s.writeAll(frame(it)) }
@@ -150,11 +151,16 @@ class IrohLink(
             lock.withLock {
                 current?.let { (old, job) -> job.cancel(); runCatching { old.stop(0uL) } }
                 current = s to scope.launch {
-                    runCatching {
+                    try {
                         val gop = java.nio.ByteBuffer.wrap(s.readExact(4u)).int.toLong() and 0xffffffffL
                         var n = 0L
                         progress = gop to 0L
                         while (true) { onVideo(readMessage(s)); progress = gop to ++n }
+                    } catch (_: Throwable) {
+                    } finally {
+                        // One stream per GOP, about one a second: the native handle is freed here, not left to a GC
+                        // that rarely runs, or a long session piles up streams until the phone runs out of memory.
+                        runCatching { s.close() }
                     }
                 }
             }
@@ -175,15 +181,18 @@ class IrohLink(
     object Node {
         private val eps = HashMap<String, Endpoint>()
         private val lock = Mutex()
-        private lateinit var key: ByteArray
+        private lateinit var prefs: android.content.SharedPreferences
 
-        fun init(context: Context) {
-            computer.iroh.IrohAndroid.installAndroidContext(context)
-            val prefs = context.getSharedPreferences("pocketdesk", Context.MODE_PRIVATE)
-            val saved = Vault.get(prefs, "iroh_key")
-            key = saved?.let { java.util.Base64.getDecoder().decode(it) } ?: SecretKey.generate().toBytes().also {
+        // Read on first dial, on the IO thread: Keystore and native key generation stay off app start.
+        private val key: ByteArray by lazy {
+            Vault.get(prefs, "iroh_key")?.let { java.util.Base64.getDecoder().decode(it) } ?: SecretKey.generate().toBytes().also {
                 Vault.put(prefs, "iroh_key", java.util.Base64.getEncoder().encodeToString(it))
             }
+        }
+
+        fun init(context: Context) {
+            prefs = context.getSharedPreferences("pocketdesk", Context.MODE_PRIVATE)
+            computer.iroh.IrohAndroid.installAndroidContext(context)
         }
 
         @Volatile private var stale = false

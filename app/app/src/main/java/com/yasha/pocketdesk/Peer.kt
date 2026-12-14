@@ -57,7 +57,7 @@ object Peer {
     var via by mutableStateOf("")
     @Volatile var videoSink: ((ByteArray) -> Unit)? = null
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
     @Volatile private var host: Host? = null
     @Volatile private var join: Channel? = null
     /** The viewer of this phone's screen, while one is connected. */
@@ -188,14 +188,15 @@ object Peer {
         return object : Pipe {
             var config: ByteArray? = null
             var gop: computer.iroh.SendStream? = null
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
             override suspend fun read(n: Int) = recv.readExact(n.toUInt())
             override suspend fun write(b: ByteArray) = send.writeAll(b)
             override suspend fun writeVideo(b: ByteArray, kind: Int) {
                 when (kind) {
                     0 -> config = b
                     1 -> {
-                        gop?.let { old -> runCatching { old.finish() } }
+                        // One stream per keyframe: its native handle is freed now, not whenever the GC runs.
+                        gop?.let { old -> runCatching { old.finish() }; runCatching { old.close() } }
                         gop = c.openUni().also { s -> config?.let { s.writeAll(it) }; s.writeAll(b) }
                     }
                     else -> gop?.let { s -> runCatching { s.writeAll(b) } }
@@ -208,12 +209,16 @@ object Peer {
                         val s = runCatching { c.acceptUni() }.getOrNull() ?: break
                         current?.cancel()
                         current = launch {
-                            runCatching {
+                            try {
                                 while (true) {
                                     val n = ByteBuffer.wrap(s.readExact(4u)).int
                                     if (n !in 29..(8 shl 20)) break
                                     onFrame(s.readExact(n.toUInt()))
                                 }
+                            } catch (_: Throwable) {
+                            } finally {
+                                runCatching { s.stop(0uL) }
+                                runCatching { s.close() }
                             }
                         }
                     }
@@ -226,7 +231,7 @@ object Peer {
     private class Host(private val app: Context) {
         private val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         private val server = ServerSocket(0)
-        private val hostScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        private val hostScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
         @Volatile var channel: Channel? = null
 
         fun start() {
@@ -320,7 +325,7 @@ object Peer {
         private val videoQueue = kotlinx.coroutines.channels.Channel<Pair<ByteArray, Int>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
         @Volatile private var lastVideo = 0L
         @Volatile private var lastControl = 0L
-        private val io = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        private val io = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
         val backlog = AtomicLong(0)
         @Volatile private var closed = false
 

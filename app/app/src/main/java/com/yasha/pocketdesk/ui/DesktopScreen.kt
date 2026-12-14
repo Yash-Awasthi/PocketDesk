@@ -160,9 +160,14 @@ fun DesktopScreen(
     // A phone in view is mirrored as it is: touch lands where the finger is, and it gets a phone's buttons.
     val phone = ws.targetOs == "android"
     val frame = ws.desktopFrame
-    val bitmap = remember(frame, video) {
-        if (video) null
-        else frame?.let { f -> Base64.decode(f.base64, Base64.NO_WRAP).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+    // Decoded off the main thread: a JPEG frame per tick decoded during composition dropped UI frames.
+    // The last picture stays up until the next one is ready, and a corrupt frame is skipped.
+    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, frame, video) {
+        if (video) { value = null; return@produceState }
+        val f = frame ?: return@produceState
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { Base64.decode(f.base64, Base64.NO_WRAP).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+        }?.let { value = it }
     }
     val dims = if (video) videoSize else frame?.let { IntSize(it.width, it.height) }
     var rate by remember { mutableStateOf("") }
@@ -187,10 +192,12 @@ fun DesktopScreen(
     val here = { cursor?.let { Pair(it.x.toInt(), it.y.toInt()) } }
     // The PC pointer wins unless this phone moved it a moment ago, so local drags do not jitter back.
     var lastLocal by remember { mutableStateOf(0L) }
-    LaunchedEffect(ws.desktopCursor, dims) {
-        val c = ws.desktopCursor ?: return@LaunchedEffect
+    // Read in a flow, not the body: at the PC's 30 Hz pointer rate a body read recomposed the whole screen.
+    LaunchedEffect(dims) {
         val f = dims ?: return@LaunchedEffect
-        if (android.os.SystemClock.uptimeMillis() - lastLocal > 300) pointerInFrame(c.fx, c.fy, c.x, c.y, f)?.let { cursor = it }
+        androidx.compose.runtime.snapshotFlow { ws.desktopCursor }.collect { c ->
+            if (c != null && android.os.SystemClock.uptimeMillis() - lastLocal > 300) pointerInFrame(c.fx, c.fy, c.x, c.y, f)?.let { cursor = it }
+        }
     }
     // The daemon moves the PC pointer to the middle of a chosen screen; the dot starts there too.
     fun pickScreen(i: Int) {
@@ -260,7 +267,9 @@ fun DesktopScreen(
         Box(mod.onSizeChanged { boxSize = it }) {
             if (video) {
                 AndroidView(
-                    factory = { ctx -> videoView(ctx, ws, onPlayer = { videoPlayer = it }) { videoSize = it } },
+                    factory = { ctx ->
+                        videoView(ctx, ws, onPlayer = { videoPlayer = it }, onGone = { if (videoPlayer === it) videoPlayer = null }) { videoSize = it }
+                    },
                     update = { tv ->
                         val d = videoSize
                         if (d != null && boxSize.width > 0) {
@@ -763,23 +772,39 @@ private fun PhoneSharedPanel() {
 }
 
 /** TextureView fed by a hardware decoder; each new surface asks the daemon for a fresh keyframe. */
-private fun videoView(ctx: android.content.Context, ws: WsClient, onPlayer: (H264Player?) -> Unit, onSize: (IntSize) -> Unit) = TextureView(ctx).apply {
+private fun videoView(
+    ctx: android.content.Context,
+    ws: WsClient,
+    onPlayer: (H264Player) -> Unit,
+    onGone: (H264Player) -> Unit,
+    onSize: (IntSize) -> Unit,
+) = TextureView(ctx).apply {
     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         var player: H264Player? = null
         var surface: Surface? = null
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+            // A surface that comes back (layout change) must not leave the previous decoder running beside this one.
+            player?.let { it.release(); onGone(it) }
+            surface?.release()
             val s = Surface(st).also { surface = it }
-            val p = H264Player(s, onSize = { vw, vh -> onSize(IntSize(vw, vh)) }, onLost = { ws.desktopStartVideo() }, onShown = ws::frameShown, codec = ws.desktopCodec)
+            // The decoder calls back on its own thread; the restart touches UI state, so it runs on main.
+            val p = H264Player(s, onSize = { vw, vh -> post { onSize(IntSize(vw, vh)) } }, onLost = { post { ws.desktopStartVideo() } }, onShown = ws::frameShown, codec = ws.desktopCodec)
             player = p
             onPlayer(p)
-            ws.videoSink = p::feed
+            val sink: (ByteArray) -> Unit = p::feed
+            this.sink = sink
+            ws.videoSink = sink
             ws.desktopStartVideo()
         }
+        var sink: ((ByteArray) -> Unit)? = null
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-            ws.videoSink = null
-            onPlayer(null)
-            player?.release()
+            // Only our own sink is cleared: a view torn down after its replacement attached would cut the live one off.
+            if (ws.videoSink === sink) ws.videoSink = null
+            sink = null
+            player?.let { it.release(); onGone(it) }
+            player = null
             surface?.release()
+            surface = null
             return true
         }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}

@@ -13,7 +13,13 @@ import android.os.IBinder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Logs a failed background job; without it, one throw in any app-wide scope ended the whole process. */
+internal val logFailures = kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+    android.util.Log.e("PocketDesk", "background job failed", t)
+}
 
 /**
  * Process-lived connection: survives rotation and the activity being closed.
@@ -21,7 +27,7 @@ import kotlinx.coroutines.launch
  */
 object Link {
     val client = WsClient()
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main + logFailures)
 
     /** A pairing link opened from outside the app, waiting for the user to confirm it. */
     var pendingPair by androidx.compose.runtime.mutableStateOf<List<ServerEntry>>(emptyList())
@@ -41,49 +47,64 @@ object Link {
         scope.launch {
             var was = Status.Disconnected
             client.statusFlow.collect { now ->
-                LinkService.sync(app, now)
-                LinkWidget.refresh(app)
-                if ((now == Status.Connected) != (was == Status.Connected)) PcFilesProvider.rootsChanged(app)
+                // Each step on its own: a widget or notification failing must not skip the service sync after it.
+                step("service") { LinkService.sync(app, now) }
+                step("widget") { LinkWidget.refresh(app) }
+                if ((now == Status.Connected) != (was == Status.Connected)) step("roots") { PcFilesProvider.rootsChanged(app) }
                 // close() clears lastError, so an error here means the link ended without the user asking.
-                if (now == Status.Disconnected && was != Status.Disconnected) {
+                if (now == Status.Disconnected && was != Status.Disconnected) step("ended") {
                     // Allow and Deny cannot reach the PC now; the list comes back on reconnect.
                     Notifier.approvalsGone(app)
                     com.yasha.pocketdesk.hub.WirelessDebugging.linkEnded(app)
                     if (!MainActivity.foreground) client.lastError?.let { Notifier.linkLost(app, it) }
                 }
-                if (now == Status.Connected) { Notifier.linkLostGone(app); com.yasha.pocketdesk.hub.Hub.onConnected() }
+                if (now == Status.Connected) step("connected") { Notifier.linkLostGone(app); com.yasha.pocketdesk.hub.Hub.onConnected() }
                 // A share with the PC ends with its link; one with another phone does not depend on it.
-                if (now != Status.Connected && PhoneShare.sharing && Peer.hostChannel == null) PhoneShare.stop(app)
+                if (now != Status.Connected && PhoneShare.sharing && Peer.hostChannel == null) step("share") { PhoneShare.stop(app) }
                 was = now
             }
         }
         // A USB cable to the PC (adb reverse): checked every few seconds, it carries the link with no network at all.
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             while (true) {
-                if (client.status != Status.Disconnected) runCatching { client.usbProbe() }
+                // Asleep while unlinked: a probe loop with nothing to redial only costs battery.
+                client.statusFlow.first { it != Status.Disconnected }
+                runCatching { client.usbProbe() }
                 kotlinx.coroutines.delay(5_000)
             }
         }
         scope.launch {
             client.events.collect { ev ->
-                when {
-                    ev is RhEvent.Exit && !MainActivity.foreground -> Notifier.sessionEnded(app, ev.id, ev.harnessId, ev.code)
-                    ev is RhEvent.ApprovalNeeded && !MainActivity.foreground -> Notifier.approval(app, ev.proposal)
-                    ev is RhEvent.ApprovalGone -> Notifier.approvalGone(app, ev.id)
-                    ev is RhEvent.Phone -> PhoneShare.onMessage(app, ev)
+                // One bad event is dropped; the collector itself must keep running for the next ones.
+                step("event") {
+                    when {
+                        ev is RhEvent.Exit && !MainActivity.foreground -> Notifier.sessionEnded(app, ev.id, ev.harnessId, ev.code)
+                        ev is RhEvent.ApprovalNeeded && !MainActivity.foreground -> Notifier.approval(app, ev.proposal)
+                        ev is RhEvent.ApprovalGone -> Notifier.approvalGone(app, ev.id)
+                        ev is RhEvent.Phone -> PhoneShare.onMessage(app, ev)
+                    }
                 }
             }
         }
+    }
+
+    private inline fun step(what: String, block: () -> Unit) {
+        try { block() } catch (e: Exception) { android.util.Log.w("PocketDesk", "link: $what failed", e) }
     }
 }
 
 class RhApp : android.app.Application() {
     override fun onCreate() {
         super.onCreate()
-        IrohLink.Node.init(this)
-        com.yasha.pocketdesk.hub.Hub.start(this)
-        AutoConnect.run(this)
-        Link.start(this)
+        // One subsystem failing (Keystore, native library, a vendor's service) must not stop the app opening.
+        guarded("iroh") { IrohLink.Node.init(this) }
+        guarded("hub") { com.yasha.pocketdesk.hub.Hub.start(this) }
+        guarded("autoconnect") { AutoConnect.run(this) }
+        guarded("link") { Link.start(this) }
+    }
+
+    private inline fun guarded(what: String, block: () -> Unit) {
+        try { block() } catch (t: Throwable) { android.util.Log.e("PocketDesk", "startup: $what failed", t) }
     }
 }
 
@@ -105,7 +126,8 @@ class LinkService : Service() {
         if (intent?.action == ACTION_DISCONNECT) {
             forgetAutoConnect(this)
             Link.client.close()
-            stopSelf()
+            // A foreground start still queued must reach startForeground first, or Android kills the app.
+            if (!pending) stopSelf()
             return START_NOT_STICKY
         }
         pending = false
@@ -118,8 +140,9 @@ class LinkService : Service() {
             } else {
                 startForeground(ID, n)
             }
-        } catch (_: IllegalStateException) {
-            // Refused from the background on newer Android: the link runs on without the service.
+        } catch (_: RuntimeException) {
+            // Refused from the background on newer Android (IllegalState) or by a missing grant (Security):
+            // the link runs on without the service.
             stopSelf()
             return START_NOT_STICKY
         }
@@ -186,9 +209,10 @@ class LinkService : Service() {
             if (pending) return
             // Android 12+ refuses a start from the background; the link itself keeps running.
             try {
-                ctx.startForegroundService(i)
                 pending = true
-            } catch (_: IllegalStateException) {
+                ctx.startForegroundService(i)
+            } catch (_: RuntimeException) {
+                pending = false
             }
         }
     }

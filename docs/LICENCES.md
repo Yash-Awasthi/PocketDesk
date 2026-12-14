@@ -65,9 +65,9 @@ JNA is LGPL-2.1-or-later, which the GPL permits for a dynamically linked library
 | `compose-ui` | `androidx.compose.ui:ui` | 1.13.0 | The Apache Software License, Version 2.0 |
 | `activity-compose` | `androidx.activity:activity-compose` | 1.13.0 | The Apache Software License, Version 2.0 |
 | `core-ktx` | `androidx.core:core-ktx` | 1.19.1 | The Apache Software License, Version 2.0 |
-| `lifecycle-runtime-compose` | `androidx.lifecycle:lifecycle-runtime-compose` | 2.12.0-alpha04 | The Apache Software License, Version 2.0 |
-| `navigation3-runtime` | `androidx.navigation3:navigation3-runtime` | 1.3.0-alpha02 | The Apache Software License, Version 2.0 |
-| `navigation3-ui` | `androidx.navigation3:navigation3-ui` | 1.3.0-alpha02 | The Apache Software License, Version 2.0 |
+| `lifecycle-runtime-compose` | `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.1 | The Apache Software License, Version 2.0 |
+| `navigation3-runtime` | `androidx.navigation3:navigation3-runtime` | 1.2.2 | The Apache Software License, Version 2.0 |
+| `navigation3-ui` | `androidx.navigation3:navigation3-ui` | 1.2.2 | The Apache Software License, Version 2.0 |
 | `okhttp-bom` | `com.squareup.okhttp3:okhttp-bom` | 5.5.0 | The Apache Software License, Version 2.0 |
 | `okhttp` | `com.squareup.okhttp3:okhttp` | 5.5.0 | The Apache Software License, Version 2.0 |
 | `iroh-android` | `computer.iroh:iroh-android` | 1.2.0 | MIT |

@@ -54,6 +54,8 @@ class H264Player(
             try {
                 val format = MediaFormat.createVideoFormat(mime, 1920, 1080)
                 if (Build.VERSION.SDK_INT >= 30) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                // Sized for 1080p, a 1440p or 4K keyframe overflows the default input buffer and kills the decoder.
+                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT)
                 codec.configure(format, surface, null, 0)
                 codec.start()
                 val info = MediaCodec.BufferInfo()
@@ -70,9 +72,24 @@ class H264Player(
                 runCatching { codec.stop() }
                 runCatching { codec.release() }
             }
-            // A codec switch loops to rebuild; anything else (error, stop) falls back to a fresh stream.
-            if (running && mime == wantMime) { lost(); return }
+            if (!running) return
+            // A codec switch loops straight to the rebuild. An error asks for a fresh stream and rebuilds too:
+            // ending the thread here froze the picture for good while packets kept arriving.
+            if (mime == wantMime) {
+                needConfig = false
+                lost()
+                if (++failures > MAX_FAILURES) return
+                try { Thread.sleep(200L * failures) } catch (_: InterruptedException) { return }
+            }
         }
+    }
+
+    /** Rebuilds in a row without a frame shown; reset by every rendered frame. */
+    @Volatile private var failures = 0
+
+    private companion object {
+        const val MAX_INPUT = 4 shl 20
+        const val MAX_FAILURES = 5
     }
 
     private fun queueInput(codec: MediaCodec, pkt: ByteArray) {
@@ -83,6 +100,8 @@ class H264Player(
         if (idx < 0) { lost(); return }
         val buf = codec.getInputBuffer(idx) ?: return
         buf.clear()
+        // Too big for the buffer even so: skip it and resync at the next keyframe instead of failing the codec.
+        if (pkt.size - 1 > buf.capacity()) { codec.queueInputBuffer(idx, 0, 0, 0, 0); lost(); return }
         buf.put(pkt, 1, pkt.size - 1)
         val flags = if (kind == 0) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
         // The daemon's send time rides through the decoder as the presentation time.
@@ -95,6 +114,7 @@ class H264Player(
             when {
                 idx >= 0 -> {
                     codec.releaseOutputBuffer(idx, true)
+                    failures = 0
                     if (info.presentationTimeUs > 0) onShown(info.presentationTimeUs / 1000)
                 }
                 idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {

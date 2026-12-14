@@ -21,7 +21,7 @@ import java.io.RandomAccessFile
  * the owner, is the consent; without it every request is refused and the owner is shown where to allow it.
  */
 object PhoneStorage {
-    private val io = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val io = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
     private const val CHUNK = 256 shl 10
 
     fun handle(app: Context, m: JsonObject) = io.launch {

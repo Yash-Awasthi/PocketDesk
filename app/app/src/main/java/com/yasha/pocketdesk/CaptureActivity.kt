@@ -25,7 +25,11 @@ class CaptureActivity : ComponentActivity() {
     private lateinit var shot: Uri
 
     private val photo = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) send(listOf(shot), null) else finish()
+        if (ok && ::shot.isInitialized) send(listOf(shot), null) else finish()
+    }
+
+    private companion object {
+        const val SHOT = "shot"
     }
 
     private val scan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
@@ -34,9 +38,18 @@ class CaptureActivity : ComponentActivity() {
         if (pages.isEmpty()) finish() else send(pages, res?.pdf?.uri?.takeIf { pages.size > 1 })
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::shot.isInitialized) outState.putParcelable(SHOT, shot)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) return
+        if (savedInstanceState != null) {
+            // The camera app can outlive this process; the photo result then lands on a fresh activity.
+            androidx.core.os.BundleCompat.getParcelable(savedInstanceState, SHOT, Uri::class.java)?.let { shot = it }
+            return
+        }
         if (Link.client.status != Status.Connected) {
             Toast.makeText(this, "Connect PocketDesk to your PC first", Toast.LENGTH_LONG).show()
             return finish()
@@ -70,8 +83,9 @@ class CaptureActivity : ComponentActivity() {
         val app = applicationContext
         Toast.makeText(app, "Sending to your PC…", Toast.LENGTH_SHORT).show()
         Thread {
-            val png = ClipSync.picture(app, pages.first())
-            if (png != null) ClipSync.sendPicture(png, paste = true)
+            // On a bare thread an exception would end the app; an unreadable picture is only reported.
+            val png = runCatching { ClipSync.picture(app, pages.first()) }.getOrNull()
+            if (png != null) runCatching { ClipSync.sendPicture(png, paste = true) }
             if (pdf != null) {
                 val name = "Scan ${java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())}.pdf"
                 Link.client.uploadFile("~/Downloads/$name", { app.contentResolver.openInputStream(pdf) }, null, {}) { err ->

@@ -35,7 +35,8 @@ class AacPlayer {
         val first = try { queue.poll(5, TimeUnit.SECONDS) } catch (_: InterruptedException) { return } ?: return
         val hdr = adtsHeader(first) ?: return
         val codec = try { MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) } catch (_: Exception) { return }
-        val track = buildTrack(hdr.rate, hdr.channels)
+        // An AudioTrack the device refuses (rate, channels, no audio route) throws; on this bare thread that ended the app.
+        val track = try { buildTrack(hdr.rate, hdr.channels) } catch (_: Exception) { runCatching { codec.release() }; return }
         try {
             val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, hdr.rate, hdr.channels)
             // csd-0: AudioSpecificConfig — object type 2 (AAC-LC), the rate index and channel count.

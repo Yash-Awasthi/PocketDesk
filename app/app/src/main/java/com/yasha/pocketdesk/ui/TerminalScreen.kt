@@ -616,7 +616,11 @@ fun TerminalScreen(ws: WsClient, sessionId: String, onClose: () -> Unit, foldAt:
                                 loadUrl("file:///android_asset/terminal.html")
                             }
                         },
-                        onRelease = { it.destroy() },
+                        onRelease = {
+                            // Late output must queue, not reach a destroyed WebView.
+                            synchronized(pending) { if (holder[0] === it) holder[0] = null }
+                            it.destroy()
+                        },
                     )
                     ended?.let { code ->
                         Column(

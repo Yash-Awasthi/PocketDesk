@@ -31,7 +31,7 @@ import androidx.core.graphics.drawable.toBitmap
  * Feature set follows NectarLink's phone side (GPL-3.0).
  */
 object Hub {
-    private val io = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val io = CoroutineScope(Dispatchers.IO + SupervisorJob() + com.yasha.pocketdesk.logFailures)
     @Volatile private var started = false
     lateinit var app: Context
         private set
@@ -40,11 +40,12 @@ object Hub {
         if (started) return
         started = true
         app = ctx.applicationContext
-        Toggles.start(app)
-        Battery.start(app)
-        Calls.start(app)
-        Sms.start(app)
-        Media.start(app)
+        // Each feature on its own: one vendor service throwing must not leave the rest unwired.
+        for ((name, begin) in listOf<Pair<String, (Context) -> Unit>>(
+            "battery" to Battery::start, "calls" to Calls::start, "sms" to Sms::start, "media" to Media::start,
+        )) runCatching { begin(app) }.onFailure { android.util.Log.w("PocketDesk", "hub: $name did not start", it) }
+        // Enumerating cameras for the torch takes tens of milliseconds; it stays off app start.
+        io.launch { runCatching { Toggles.start(app) }.onFailure { android.util.Log.w("PocketDesk", "hub: toggles did not start", it) } }
     }
 
     /** Linked again: the PC gets the current state without asking. */
