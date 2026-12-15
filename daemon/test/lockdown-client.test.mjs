@@ -95,7 +95,9 @@ try {
   check("the client can see the daemon", pocketdeskProcesses().includes(d.pid));
 
   // 1. Enumerate and kill, unelevated — the whole client story.
-  const found = pocketdeskProcesses();
+  // One kill per pid: the daemon is listed once per listener, and a second taskkill on a dead pid
+  // can hit a reused one (it took down unrelated test files in CI).
+  const found = [...new Set(pocketdeskProcesses())];
   for (const pid of found) treeKill(pid);
   // Wait for the processes to actually go, instead of sleeping a fixed 1.5 s: on a loaded
   // machine a killed tree takes longer than that to stop answering (measured 2026-11-24).

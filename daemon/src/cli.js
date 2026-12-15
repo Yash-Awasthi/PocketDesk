@@ -138,7 +138,8 @@ async function stop() {
       .join(";");
     await powershell(
       `schtasks /End /TN PocketDesk 2>$null | Out-Null;` +
-        `${holders} | ForEach-Object { taskkill /T /F /PID $_.OwningProcess 2>$null | Out-Null };` +
+        // Unique pids: a second taskkill on an already dead pid can hit a reused one.
+        `@(${holders}) | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null };` +
         // The PowerShell capture/input helpers run from the data folder, not from the daemon's process tree.
         `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('${path.join(home, "helpers")}', [StringComparison]::OrdinalIgnoreCase) -ge 0 } |` +
         ` ForEach-Object { taskkill /T /F /PID $_.ProcessId 2>$null | Out-Null }`,
