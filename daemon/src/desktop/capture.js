@@ -2134,6 +2134,7 @@ export class DesktopController extends InputController {
     this.captureAllowed = false;
     this.redMode = false; // auto-gate every window that hides itself from capture
     this.protectedBusy = false; // one affinity sweep at a time
+    this.lastGateError = ""; // one gate failure report per window and error
     this.protectedTimer = null;
   }
 
@@ -2301,6 +2302,70 @@ export class DesktopController extends InputController {
     if (t === this.blocked) return;
     this.blocked = t;
     this.emit("capture_blocked", t);
+    // A window that just started hiding from capture is gated at once, not on the next tick.
+    if (t && this.redMode && this.protectedTimer && !this.protectedBusy) this._sweepProtected();
+  }
+
+  /** Report a gate that did not take, once per window and error, so a hole is never silent. */
+  _noteGate(hwnd, title, r) {
+    const key = `${hwnd}|${r?.error || r?.note || "gate_failed"}`;
+    if (key === this.lastGateError) return;
+    this.lastGateError = key;
+    this.emit("capture_gate", {
+      hwnd,
+      title,
+      error: r?.error || "gate_failed",
+      win32: r?.win32 || 0,
+      note: r?.note || "",
+    });
+  }
+
+  /** One affinity sweep: gate every protected window while RedMode is on, else name the focused one. */
+  async _sweepProtected() {
+    if (this.protectedBusy) return;
+    this.protectedBusy = true;
+    try {
+      await this.helperCapture.ensure();
+      if (!this.redMode) {
+        const r = await this.helperCapture.cmd({ op: "protected" }, 3000);
+        if (r?.ok) this._noteBlocked(r.blocked || "");
+        return;
+      }
+      const r = await this.helperCapture.cmd({ op: "holes" }, 3000);
+      if (!r?.ok) return;
+      const holes = Array.isArray(r.holes) ? r.holes : [];
+      const named = holes.find((h) => h.title) || holes[0] || null;
+      this._noteBlocked(named ? named.title || named.process || "" : "");
+      for (const gate of gateCommands(true, holes)) {
+        const res = await this.helperCapture.cmd(gate, 5000).catch(() => null);
+        if (!res?.ok) {
+          const hole = holes.find((h) => Number(h.hwnd) === gate.hwnd) || holes[0] || null;
+          this._noteGate(gate.hwnd, hole ? hole.title || hole.process || "" : "", res);
+        } else if (this.lastGateError.startsWith(`${gate.hwnd}|`)) {
+          this.lastGateError = ""; // gated after all, so a later failure is news again
+        }
+      }
+    } catch {
+      /* helper restarting */
+    } finally {
+      this.protectedBusy = false;
+    }
+  }
+
+  /**
+   * Poll the display affinity of visible windows while anyone watches (video mode included).
+   * RedMode gates every protected window, so the mirror has no see-through holes; otherwise it
+   * only names the focused one.
+   */
+  watchProtected(on) {
+    if (!on || !IS_WIN) {
+      clearInterval(this.protectedTimer);
+      this.protectedTimer = null;
+      return;
+    }
+    if (this.protectedTimer) return;
+    this._sweepProtected();
+    this.protectedTimer = setInterval(() => this._sweepProtected(), 2000);
   }
 
   /**
@@ -2343,45 +2408,6 @@ export class DesktopController extends InputController {
       /* best effort; the app simply keeps its protection */
     }
     this.captureAllowed = !!on;
-  }
-
-  /**
-   * Poll the display affinity of visible windows while anyone watches (video mode included).
-   * RedMode gates every protected window, so the mirror has no see-through holes; otherwise it
-   * only names the focused one.
-   */
-  watchProtected(on) {
-    if (!on || !IS_WIN) {
-      clearInterval(this.protectedTimer);
-      this.protectedTimer = null;
-      return;
-    }
-    if (this.protectedTimer) return;
-    const check = async () => {
-      if (this.protectedBusy) return;
-      this.protectedBusy = true;
-      try {
-        await this.helperCapture.ensure();
-        if (!this.redMode) {
-          const r = await this.helperCapture.cmd({ op: "protected" }, 3000);
-          if (r?.ok) this._noteBlocked(r.blocked || "");
-          return;
-        }
-        const r = await this.helperCapture.cmd({ op: "holes" }, 3000);
-        if (!r?.ok) return;
-        const holes = Array.isArray(r.holes) ? r.holes : [];
-        const named = holes.find((h) => h.title) || holes[0] || null;
-        this._noteBlocked(named ? named.title || named.process || "" : "");
-        for (const gate of gateCommands(true, holes))
-          await this.helperCapture.cmd(gate, 5000).catch(() => {});
-      } catch {
-        /* helper restarting */
-      } finally {
-        this.protectedBusy = false;
-      }
-    };
-    check();
-    this.protectedTimer = setInterval(check, 2000);
   }
 
   /** The focused window right now if it excludes itself from capture. */
@@ -2768,6 +2794,16 @@ export function gateCommands(redMode, holes) {
 export function autoGateCommand(redMode, info) {
   if (!info || !info.blocked) return null;
   return gateCommands(redMode, [info])[0] || null;
+}
+
+/** Why a gate could not clear a window's flag, in words the person on the phone can act on. */
+export function gateFailureReason(error) {
+  const e = String(error || "");
+  if (/open_process_denied|win32=5/.test(e))
+    return "the window belongs to an administrator process, so restart PocketDesk as administrator";
+  if (/target_is_32bit|helper_not_64bit/.test(e))
+    return "the window is 32-bit and this build's stub is 64-bit only";
+  return e || "unknown error";
 }
 
 /** The phone's two capture cases: list or set a mode, and run the gate check. */

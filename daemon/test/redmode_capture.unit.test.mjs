@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";
-import { autoGateCommand, gateCommands } from "../src/desktop/capture.js";
+import { autoGateCommand, gateCommands, gateFailureReason } from "../src/desktop/capture.js";
 
 // 1. The gate decision for the focused window.
 const on = autoGateCommand(true, { blocked: "HackerRank", hwnd: 123, pid: 456 });
@@ -33,7 +33,13 @@ check(
   ]).length === 1,
 );
 
-// 3. The helper has to report the holes and the focused window's hwnd/pid, or nothing can be gated.
+// 3. A gate that fails has to say why, in words the viewer can act on.
+check("an admin-owned window names elevation", /administrator/.test(gateFailureReason("open_process_denied")));
+check("a 32-bit window names the stub", /32-bit/.test(gateFailureReason("target_is_32bit")));
+check("an unknown error is passed through", gateFailureReason("clear_failed") === "clear_failed");
+check("an empty error still says something", gateFailureReason("") === "unknown error");
+
+// 4. The helper has to report the holes and the focused window's hwnd/pid, or nothing can be gated.
 const src = fs.readFileSync(path.join(REPO, "daemon", "src", "desktop", "capture.js"), "utf8");
 check("the protected op reports the hwnd", src.includes("hwnd=[RHD]::ForegroundHwnd()"));
 check("the protected op reports the pid", src.includes("pid=[RHD]::ForegroundPid()"));

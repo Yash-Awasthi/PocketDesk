@@ -15,7 +15,7 @@ import * as cliServer from "./cli-server.js";
 import { PowerManager, normalizeAwakeMode } from "./power_manager.js";
 import { createActivityMonitor } from "./activity.js";
 import { StreamJsonParser } from "./stream_json_parser.js";
-import { DesktopController, toFraction } from "./desktop_capture.js";
+import { DesktopController, gateFailureReason, toFraction } from "./desktop_capture.js";
 import { Clippy } from "./clippy.js";
 import { createAccess } from "./access.js";
 import { wakeTargets } from "./wake.js";
@@ -812,12 +812,26 @@ export function start(config, { onTokenRotated } = {}) {
   // picture shows black through no fault of the stream. Name it and point at the alpha handshake.
   desktop.on("capture_blocked", (title) => {
     const notice = title
-      ? `"${title}" blocks screen capture (Windows display affinity). The mirror shows black over it. ` +
-        "Alpha builds can clear the flag while PocketDesk is watching; see docs/ALPHA-CAPTURE.md."
+      ? config.redMode
+        ? `"${title}" hides itself from capture (Windows display affinity). RedMode is clearing that flag in its own process.`
+        : `"${title}" blocks screen capture (Windows display affinity). The mirror shows black over it. ` +
+          "Alpha builds can clear the flag while PocketDesk is watching; see docs/ALPHA-CAPTURE.md."
       : "";
     for (const w of new Set([...videoWatchers, ...desktopWatchers])) {
       try {
         send(w, { type: "desktop_notice", notice, blocked: title });
+      } catch {
+        /* watcher vanished mid-send */
+      }
+    }
+  });
+  // RedMode clears the flag from inside the window's process; when that fails the hole stays,
+  // so the viewer gets the reason instead of a silent blank patch.
+  desktop.on("capture_gate", (g) => {
+    const notice = `"${g?.title || "a window"}" still hides from capture: ${gateFailureReason(g?.error)}. The mirror shows a hole there.`;
+    for (const w of new Set([...videoWatchers, ...desktopWatchers])) {
+      try {
+        send(w, { type: "desktop_notice", notice, blocked: g?.title || "" });
       } catch {
         /* watcher vanished mid-send */
       }
