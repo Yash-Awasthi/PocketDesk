@@ -750,6 +750,8 @@ export function start(config, { onTokenRotated } = {}) {
   // Desktop capture + input, the frame source for rd_/desktop UIs. Frames (~200-300 KB) go straight
   // to each watching ws, too heavy to broadcast; the capture loop runs only while a watcher is attached.
   const desktop = new DesktopController();
+  // RedMode: clear a protected window's capture flag instead of leaving the mirror see-through.
+  desktop.redMode = config.redMode === true;
   const clippy = new Clippy();
   // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works)
   // and is pushed to every connected viewer as clippy_copy with the window it came from.

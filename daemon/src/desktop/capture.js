@@ -346,6 +346,15 @@ public static class RHD {
     GetWindowText(h, sb, sb.Capacity);
     return sb.ToString();
   }
+  /** Foreground window handle and its process, so the gate can target whatever blocks capture. */
+  public static long ForegroundHwnd() { return GetForegroundWindow().ToInt64(); }
+  public static uint ForegroundPid() {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) return 0;
+    uint pid = 0;
+    GetWindowThreadProcessId(h, out pid);
+    return pid;
+  }
   [StructLayout(LayoutKind.Sequential)] public struct WRECT { public int L, T, R, B; }
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out WRECT r);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
@@ -970,7 +979,7 @@ while ($true) {
     continue
   }
   if ($op -eq 'protected') {
-    try { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$true; blocked=[RHD]::BlockedWindow()} | ConvertTo-Json -Compress)) }
+    try { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$true; blocked=[RHD]::BlockedWindow(); hwnd=[RHD]::ForegroundHwnd(); pid=[RHD]::ForegroundPid()} | ConvertTo-Json -Compress)) }
     catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message} | ConvertTo-Json -Compress)) }
     continue
   }
@@ -2100,6 +2109,7 @@ export class DesktopController extends InputController {
     this.blocked = ""; // focused window that excludes itself from capture
     this.captureModeId = "auto"; // rung order the phone asked for
     this.captureAllowed = false;
+    this.redMode = false; // auto-gate a protected window while it is focused
     this.protectedTimer = null;
   }
 
@@ -2323,7 +2333,11 @@ export class DesktopController extends InputController {
       try {
         await this.helperCapture.ensure();
         const r = await this.helperCapture.cmd({ op: "protected" }, 3000);
-        if (r?.ok) this._noteBlocked(r.blocked || "");
+        if (r?.ok) {
+          this._noteBlocked(r.blocked || "");
+          const gate = autoGateCommand(this.redMode, r);
+          if (gate) await this.helperCapture.cmd(gate, 5000).catch(() => {});
+        }
       } catch {
         /* helper restarting */
       }
@@ -2690,6 +2704,18 @@ export class DesktopController extends InputController {
     this.helperCapture.kill();
     this.helperClip.kill();
   }
+}
+
+/**
+ * The gate command for a protected window when RedMode is on, or null. The target is the focused
+ * window that excludes itself from capture; the helper's gate op clears the flag from inside it.
+ */
+export function autoGateCommand(redMode, info) {
+  if (!redMode || !info || !info.blocked) return null;
+  const hwnd = Number(info.hwnd) || 0;
+  const pid = Number(info.pid) || 0;
+  if (!hwnd && !pid) return null;
+  return { op: "gate", action: "on", hwnd, pid };
 }
 
 /** The phone's two capture cases: list or set a mode, and run the gate check. */
