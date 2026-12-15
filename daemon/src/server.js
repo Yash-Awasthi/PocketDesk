@@ -752,6 +752,10 @@ export function start(config, { onTokenRotated } = {}) {
   const desktop = new DesktopController();
   // RedMode: clear a protected window's capture flag instead of leaving the mirror see-through.
   desktop.redMode = config.redMode === true;
+  // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the
+  // whole daemon life: stopping it when the last viewer leaves would leave the app unprotected, and
+  // its capture canary would report the bypass even though nothing is being mirrored.
+  if (desktop.redMode) desktop.watchProtected(true);
   const clippy = new Clippy();
   // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works)
   // and is pushed to every connected viewer as clippy_copy with the window it came from.

@@ -23,5 +23,12 @@
  * ({ ok:false, reason:"unsupported_platform" }), like tmux on Windows.
  */
 
-export { PsHelper, MacHelper, MacVideoNative, DesktopController, gateFailureReason } from "./desktop/capture.js";
+export {
+  PsHelper,
+  MacHelper,
+  MacVideoNative,
+  DesktopController,
+  gateFailureReason,
+  coverTarget,
+} from "./desktop/capture.js";
 export { macMonitors, fromFraction, toFraction, centerFor, jpegRect } from "./desktop/topology.js";

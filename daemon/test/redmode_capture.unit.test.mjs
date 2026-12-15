@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";
-import { autoGateCommand, gateCommands, gateFailureReason } from "../src/desktop/capture.js";
+import { autoGateCommand, gateCommands, gateFailureReason, coverTarget } from "../src/desktop/capture.js";
 
 // 1. The gate decision for the focused window.
 const on = autoGateCommand(true, { blocked: "HackerRank", hwnd: 123, pid: 456 });
@@ -45,5 +45,31 @@ check("the protected op reports the hwnd", src.includes("hwnd=[RHD]::ForegroundH
 check("the protected op reports the pid", src.includes("pid=[RHD]::ForegroundPid()"));
 check("the holes op lists protected windows", src.includes('[RHD]::HolesJson()'));
 check("holes are visible windows with a capture affinity", src.includes("a != 1 && a != 0x11"));
+
+// 5. The canary cover: a random-colour square in the top-left corner of the app's own screen captures.
+check(
+  "covers HackerRank over a larger other app",
+  coverTarget(true, [
+    { hwnd: 1, process: "game", w: 3000, h: 2000 },
+    { hwnd: 2, process: "HackerRank", w: 800, h: 600 },
+  ]) === 2,
+);
+check(
+  "covers the main window, not a smaller sibling",
+  coverTarget(true, [
+    { hwnd: 1, process: "HackerRank", w: 200, h: 200 },
+    { hwnd: 2, process: "HackerRank", w: 800, h: 600 },
+  ]) === 2,
+);
+check("no cover when RedMode is off", coverTarget(false, [{ hwnd: 1 }]) === 0);
+check("no cover for an empty list", coverTarget(true, []) === 0);
+check("no cover for an entry without a handle", coverTarget(true, [{ title: "x" }]) === 0);
+check("the helper can paint the corner", src.includes("public static class RHCover"));
+check("the cover is big enough for 8..24 px at 1.6x zoom", src.includes("24.0 * 1.6"));
+check("the cover is parented under the app window", src.includes("SetParent(cover, parent)"));
+check("the cover takes the colour just beside it", src.includes("static uint Sample"));
+check("the overlay op drives the cover", src.includes("if ($op -eq 'overlay')"));
+check("the find op locates the app after a restart", src.includes("[RHD]::FindJson($n)"));
+check("the sweep keeps running with no viewer in RedMode", src.includes("on || this.redMode"));
 
 finish();

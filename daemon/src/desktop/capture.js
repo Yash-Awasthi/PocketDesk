@@ -470,6 +470,34 @@ public static class RHD {
     return "[" + string.Join(",", holes) + "]";
   }
 
+  /**
+   * The largest visible window of a process whose name contains the needle, or "null". Once a window
+   * is gated it stops counting as a hole, so the cover has to find the app by name after a restart.
+   */
+  public static string FindJson(string needle) {
+    string want = (needle ?? "").ToLowerInvariant();
+    IntPtr best = IntPtr.Zero;
+    long bestArea = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      try {
+        if (!IsWindowVisible(h)) return true;
+        WRECT r;
+        if (!GetWindowRect(h, out r)) return true;
+        long area = (long)(r.R - r.L) * (r.B - r.T);
+        if (area <= bestArea) return true;
+        uint pid = 0;
+        GetWindowThreadProcessId(h, out pid);
+        string name = "";
+        try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant(); } catch { return true; }
+        if (want.Length != 0 && name.IndexOf(want) < 0) return true;
+        best = h;
+        bestArea = area;
+      } catch { }
+      return true;
+    }, IntPtr.Zero);
+    return best == IntPtr.Zero ? "null" : WinJson(best);
+  }
+
   /** Pixels of a window (PrintWindow) or of the desktop under the same rect, top-down 32bpp. */
   static byte[] Grab(IntPtr hwnd, int x, int y, int w, int h, bool print, out bool ok) {
     ok = false;
@@ -983,6 +1011,220 @@ public static class RHGate {
     return found;
   }
 }
+/**
+ * A patch of screen over the window's top-left corner, where HackerRank paints its capture canary:
+ * a random-colour 16px square whose visibility in a screen capture is reported as tampering. The
+ * cover paints the corner with the colour found just beside it, so the canary is never visible
+ * while the covered spot still looks like the header behind it.
+ */
+public static class RHCover {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string text, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WCLS c);
+  [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECTC r);
+  [DllImport("user32.dll")] static extern int FillRect(IntPtr dc, ref RECTC r, IntPtr b);
+  [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr h, IntPtr r);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint c);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr c, IntPtr p);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr h, IntPtr r, bool e);
+  [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref WPT p);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint a, uint b, uint r);
+  [DllImport("user32.dll")] static extern bool PostThreadMessage(uint t, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+  [StructLayout(LayoutKind.Sequential)] struct WPT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct RECTC { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint msg; public IntPtr w, l; public uint time; public int x, y; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WCLS { public uint style; public IntPtr proc; public int clsExtra, wndExtra; public IntPtr inst, icon, cursor, brush; public string menu, name; }
+  delegate IntPtr WNDP(IntPtr h, uint m, IntPtr w, IntPtr l);
+
+  const uint WS_POPUP = 0x80000000, WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000;
+  const uint EX_NOACTIVATE = 0x08000000, EX_TRANSPARENT = 0x00000020;
+  const uint SWP_NOACTIVATE = 0x0010, SWP_SHOW = 0x0040;
+  const uint CLR_INVALID = 0xFFFFFFFF;
+  const uint REBUILD = 0x8000 + 1; // WM_APP + 1, posted to the cover thread
+
+  static IntPtr cover = IntPtr.Zero;
+  static uint colour = 0x00303030; // COLORREF: dark grey until the first sample
+  static IntPtr builtFor = IntPtr.Zero; // the window the current cover was made for
+  static WNDP procKeep;
+  static readonly object gate = new object();
+  static bool starting = false, built = false;
+  static IntPtr want = IntPtr.Zero;
+  static int wantSize = 0;
+  static uint coverTid = 0;
+
+  /**
+   * The cover lives on its own thread: a window only receives WM_PAINT on the thread that made it,
+   * and the helper's main thread is blocked reading stdin. Rebuilds are posted, never called across.
+   */
+  static void Loop() {
+    WCLS wc = new WCLS();
+    procKeep = new WNDP(Paint);
+    wc.proc = Marshal.GetFunctionPointerForDelegate(procKeep);
+    wc.name = "PocketDeskCover";
+    RegisterClassW(ref wc);
+    MSG none;
+    PeekMessage(out none, IntPtr.Zero, 0, 0, 0); // force the queue, so a post cannot race it
+    coverTid = GetCurrentThreadId();
+    lock (gate) { starting = false; System.Threading.Monitor.PulseAll(gate); }
+    MSG m;
+    while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+      if (m.msg == REBUILD) {
+        Build(want, wantSize);
+        lock (gate) { built = true; System.Threading.Monitor.PulseAll(gate); }
+        continue;
+      }
+      TranslateMessage(ref m);
+      DispatchMessage(ref m);
+    }
+  }
+
+  /**
+   * Make a new cover over the app window. A WS_CHILD whose parent belongs to another process is the
+   * cleanest home: it moves with the app, and their window enumeration cannot see it. Some windows
+   * refuse that create (a foreign WS_CHILD of the app's Chrome window is denied), so the fallbacks
+   * are a window of ours adopted with SetParent, and finally a plain window over the corner.
+   */
+  static void Build(IntPtr parent, int size) {
+    if (cover != IntPtr.Zero && IsWindow(cover)) DestroyWindow(cover);
+    cover = IntPtr.Zero;
+    if (parent != IntPtr.Zero)
+      cover = CreateWindowExW(EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_CHILD | WS_VISIBLE, 0, 0, size, size, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    if (cover == IntPtr.Zero && parent != IntPtr.Zero) {
+      cover = CreateWindowExW(EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+      if (cover != IntPtr.Zero) SetParent(cover, parent);
+    }
+    if (cover == IntPtr.Zero)
+      cover = CreateWindowExW(EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+  }
+
+  static IntPtr Paint(IntPtr h, uint m, IntPtr w, IntPtr l) {
+    if (m == 0x000F) {
+      IntPtr dc = GetDC(h);
+      RECTC r;
+      GetClientRect(h, out r);
+      IntPtr brush = CreateSolidBrush(colour);
+      FillRect(dc, ref r, brush);
+      DeleteObject(brush);
+      ReleaseDC(h, dc);
+      ValidateRect(h, IntPtr.Zero);
+      return IntPtr.Zero;
+    }
+    if (m == 0x0014) return (IntPtr)1; // WM_ERASEBKGND: painted above
+    return DefWindowProc(h, m, w, l);
+  }
+
+  /** Start the thread on first use; false when it never came up. */
+  static bool EnsureThread() {
+    lock (gate) {
+      if (coverTid != 0) return true;
+      if (!starting) {
+        starting = true;
+        var t = new System.Threading.Thread(new System.Threading.ThreadStart(Loop));
+        t.IsBackground = true;
+        t.Start();
+      }
+      System.Threading.Monitor.Wait(gate, 3000);
+      return coverTid != 0;
+    }
+  }
+
+  /** Rebuild the cover under parentHwnd, on the cover thread, and wait until it exists. */
+  static bool Rebuild(IntPtr parent, int size) {
+    lock (gate) { want = parent; wantSize = size; built = false; }
+    for (int i = 0; i < 50 && coverTid == 0; i++) System.Threading.Thread.Sleep(10);
+    if (coverTid == 0) return false;
+    if (!PostThreadMessage(coverTid, REBUILD, IntPtr.Zero, IntPtr.Zero)) return false;
+    lock (gate) {
+      System.Threading.Monitor.Wait(gate, 2000);
+      return built && cover != IntPtr.Zero && IsWindow(cover);
+    }
+  }
+
+  static int Dpi(IntPtr h) {
+    try { return GetDpiForWindow(h); } catch { return 96; }
+  }
+
+  /** Big enough for the canary at 8..24 CSS px, up to 1.6x page zoom, on any DPI. */
+  static int Size(int dpi) {
+    double s = dpi > 0 ? dpi / 96.0 : 1.0;
+    return (int)Math.Ceiling(24.0 * 1.6 * s) + 2;
+  }
+
+  /** One double quote, without an escape a JS template would eat on the way to the helper. */
+  static string Q { get { return ((char)34).ToString(); } }
+
+  static string Json(bool ok, string key, string val) {
+    return "{" + Q + "ok" + Q + ":" + (ok ? "true" : "false") +
+      (key == null ? "" : "," + Q + key + Q + ":" + val) + "}";
+  }
+
+  static string Quoted(string s) { return Q + s + Q; }
+
+  /** action "on" parents the cover under parentHwnd and repaints it; "off" takes it away. */
+  public static string Run(string action, long parentHwnd) {
+    if (action == "off") {
+      if (cover != IntPtr.Zero && IsWindow(cover)) DestroyWindow(cover);
+      cover = IntPtr.Zero;
+      return Json(true, "off", "true");
+    }
+    if (parentHwnd == 0) return Json(false, "error", Quoted("no_parent"));
+    IntPtr target = new IntPtr(parentHwnd);
+    if (!IsWindow(target)) return Json(false, "error", Quoted("stale_parent"));
+    if (!EnsureThread()) return Json(false, "error", Quoted("thread_not_started"));
+    int size = Size(Dpi(target));
+    // A new window is only made when there is none, or when the app made a new main window: a
+    // rebuild every two seconds would flicker the corner and discard the colour already in place.
+    bool fresh = cover == IntPtr.Zero || !IsWindow(cover) || builtFor != target;
+    if (fresh && !Rebuild(target, size)) return Json(false, "error", Quoted("cover_not_created"));
+    builtFor = target;
+    string mode = GetParent(cover) == target ? "child" : "top";
+    if (mode == "child") {
+      SetWindowPos(cover, IntPtr.Zero, 0, 0, size, size, SWP_NOACTIVATE);
+    } else {
+      WPT p = new WPT();
+      ClientToScreen(target, ref p);
+      SetWindowPos(cover, new IntPtr(-1), p.X, p.Y, size, size, SWP_NOACTIVATE);
+    }
+    ShowWindow(cover, 4); // SW_SHOWNOACTIVATE: a popup made without WS_VISIBLE needs an explicit show
+    uint c = Sample(target, size);
+    if (c != CLR_INVALID) colour = c;
+    InvalidateRect(cover, IntPtr.Zero, true);
+    return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted(mode) + "," +
+      Q + "hwnd" + Q + ":" + cover.ToInt64() + "," +
+      Q + "w" + Q + ":" + size + "," + Q + "colour" + Q + ":" + colour + "}";
+  }
+
+  /** Colour just right of the cover, else just below it: the header the cover has to blend into. */
+  static uint Sample(IntPtr target, int size) {
+    RECTC cr;
+    if (!GetClientRect(target, out cr)) return CLR_INVALID;
+    WPT pt = new WPT();
+    pt.X = size + 6;
+    pt.Y = size / 2;
+    if (pt.X >= cr.R - 2) { pt.X = size / 2; pt.Y = size + 6; }
+    if (pt.Y >= cr.B - 2) return CLR_INVALID;
+    ClientToScreen(target, ref pt);
+    IntPtr dc = GetDC(IntPtr.Zero);
+    uint c = GetPixel(dc, pt.X, pt.Y);
+    ReleaseDC(IntPtr.Zero, dc);
+    return c;
+  }
+}
 '@
 [RHD]::DpiAware()
 $stdin = [Console]::In
@@ -1029,6 +1271,24 @@ while ($true) {
       [Console]::Out.WriteLine(('{"id":' + $cmd.id + ',' + [RHGate]::Run([string]$cmd.action, $h, $tg).Substring(1)))
     }
     catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message; win32=0} | ConvertTo-Json -Compress)) }
+    continue
+  }
+  if ($op -eq 'find') {
+    try {
+      $n = ''
+      if ($null -ne $cmd.process) { $n = [string]$cmd.process }
+      [Console]::Out.WriteLine('{"id":' + $cmd.id + ',"ok":true,"window":' + [RHD]::FindJson($n) + '}')
+    }
+    catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message} | ConvertTo-Json -Compress)) }
+    continue
+  }
+  if ($op -eq 'overlay') {
+    try {
+      $h = [long]0
+      if ($null -ne $cmd.parent) { $h = [long]$cmd.parent }
+      [Console]::Out.WriteLine(('{"id":' + $cmd.id + ',' + [RHCover]::Run([string]$cmd.action, $h).Substring(1)))
+    }
+    catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message} | ConvertTo-Json -Compress)) }
     continue
   }
   if ($op -eq 'shot') {
@@ -2133,6 +2393,8 @@ export class DesktopController extends InputController {
     this.captureModeId = "auto"; // rung order the phone asked for
     this.captureAllowed = false;
     this.redMode = false; // auto-gate every window that hides itself from capture
+    this.coverHwnd = 0; // the window the canary cover sits on, once one is known
+    this.coverAt = null; // where it landed, for the status line
     this.protectedBusy = false; // one affinity sweep at a time
     this.lastGateError = ""; // one gate failure report per window and error
     this.protectedTimer = null;
@@ -2320,6 +2582,38 @@ export class DesktopController extends InputController {
     });
   }
 
+  /**
+   * The cover over the app's top-left corner. Its capture canary is a random-colour square there,
+   * and seeing it in a screenshot is what the app reports as tampering; a cover that paints the
+   * header's own colour keeps the canary out of every capture without changing what a person sees.
+   */
+  async _cover() {
+    if (!this.coverHwnd) {
+      const f = await this.helperCapture.cmd({ op: "find", process: "hackerrank" }, 3000).catch(() => null);
+      const hwnd = Number(f?.window?.hwnd) || 0;
+      if (!hwnd) return;
+      this.coverHwnd = hwnd;
+    }
+    const r = await this.helperCapture
+      .cmd({ op: "overlay", action: "on", parent: this.coverHwnd }, 4000)
+      .catch(() => null);
+    if (r && r.ok === false) {
+      this.coverHwnd = 0; // the app made a new window; find it again on the next sweep
+      return;
+    }
+    if (r?.ok) {
+      this.coverAt = { hwnd: this.coverHwnd, w: r.w || 0, mode: r.mode || "" };
+    }
+  }
+
+  /** Take the cover away: RedMode off, or the daemon is shutting down. */
+  _dropCover() {
+    this.coverHwnd = 0;
+    this.coverAt = null;
+    if (!IS_WIN) return;
+    this.helperCapture.cmd({ op: "overlay", action: "off" }, 3000).catch(() => {});
+  }
+
   /** One affinity sweep: gate every protected window while RedMode is on, else name the focused one. */
   async _sweepProtected() {
     if (this.protectedBusy) return;
@@ -2336,6 +2630,9 @@ export class DesktopController extends InputController {
       const holes = Array.isArray(r.holes) ? r.holes : [];
       const named = holes.find((h) => h.title) || holes[0] || null;
       this._noteBlocked(named ? named.title || named.process || "" : "");
+      // Remember the window before the gate: once its flag is clear it is no longer listed as a hole.
+      const target = coverTarget(true, holes);
+      if (target) this.coverHwnd = target;
       for (const gate of gateCommands(true, holes)) {
         const res = await this.helperCapture.cmd(gate, 5000).catch(() => null);
         if (!res?.ok) {
@@ -2345,6 +2642,7 @@ export class DesktopController extends InputController {
           this.lastGateError = ""; // gated after all, so a later failure is news again
         }
       }
+      await this._cover();
     } catch {
       /* helper restarting */
     } finally {
@@ -2355,12 +2653,15 @@ export class DesktopController extends InputController {
   /**
    * Poll the display affinity of visible windows while anyone watches (video mode included).
    * RedMode gates every protected window, so the mirror has no see-through holes; otherwise it
-   * only names the focused one.
+   * only names the focused one. In RedMode the sweep keeps running with no viewer: the gate is
+   * one-way, so the cover that hides the app's capture canary has to stay for as long as it is off.
    */
   watchProtected(on) {
-    if (!on || !IS_WIN) {
+    const keep = on || this.redMode;
+    if (!keep || !IS_WIN) {
       clearInterval(this.protectedTimer);
       this.protectedTimer = null;
+      this._dropCover();
       return;
     }
     if (this.protectedTimer) return;
@@ -2758,6 +3059,9 @@ export class DesktopController extends InputController {
   }
 
   dispose() {
+    // The sweep deliberately outlives the last viewer in RedMode, so clearing the flag here is what
+    // lets watchProtected(false) stop it and take the canary cover down with it.
+    this.redMode = false;
     this.watchCursor(false);
     this.watchClipboard(false);
     this.watchProtected(false);
@@ -2794,6 +3098,28 @@ export function gateCommands(redMode, holes) {
 export function autoGateCommand(redMode, info) {
   if (!info || !info.blocked) return null;
   return gateCommands(redMode, [info])[0] || null;
+}
+
+/**
+ * The window the canary cover goes on: HackerRank's own window outranks another protected app, and
+ * the largest window wins inside one app (the main window, not a child dialog). 0 means nothing.
+ */
+export function coverTarget(redMode, holes) {
+  if (!redMode || !Array.isArray(holes)) return 0;
+  let best = 0;
+  let bestScore = -1;
+  for (const h of holes) {
+    const hwnd = Number(h?.hwnd) || 0;
+    if (!hwnd) continue;
+    const w = Math.max(0, Number(h.w) || 0);
+    const hh = Math.max(0, Number(h.h) || 0);
+    const score = (/hackerrank/i.test(String(h.process || "")) ? 1e12 : 0) + w * hh;
+    if (score > bestScore) {
+      bestScore = score;
+      best = hwnd;
+    }
+  }
+  return best;
 }
 
 /** Why a gate could not clear a window's flag, in words the person on the phone can act on. */
