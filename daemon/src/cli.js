@@ -357,22 +357,12 @@ if (cmd === "--version" || cmd === "version") {
     `session recording ${fs.existsSync(flag) ? "on" : "off"}: terminals are saved to ${path.join(home, "recordings")}`,
   );
 } else if (cmd === "redmode") {
-  if (id !== "on" && id !== "off") fail("redmode: say on or off");
-  const file = path.join(home, "config.json");
-  let cfg = {};
-  try {
-    cfg = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {}
-  cfg.redMode = id === "on";
-  fs.mkdirSync(home, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
-  console.log(`redmode: ${cfg.redMode ? "on" : "off"} — applies when the daemon next starts`);
-  if (cfg.redMode) {
-    // Turning the switch on is not the same as the bypass working: say what is still missing.
-    const { redModeGaps } = await import("./status.js");
-    const gaps = redModeGaps(true);
-    if (gaps.length) console.log(`warning: ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`);
-  }
+  if (id && id !== "on") fail("redmode is always on: there is no separate mode");
+  console.log("redmode: on — built in, always armed");
+  // On is not the same as the bypass working: say what is still missing.
+  const { redModeGaps } = await import("./status.js");
+  const gaps = redModeGaps(true);
+  if (gaps.length) console.log(`warning: ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`);
 } else {
   fail(`unknown command: ${cmd}`);
 }

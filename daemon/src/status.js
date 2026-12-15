@@ -19,13 +19,9 @@ export function daemonPort() {
   }
 }
 
-/** True when config.json has the RedMode switch on. */
+/** RedMode is native to PocketDesk: there is no off mode. */
 export function redMode() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(DATA_DIR, "config.json"), "utf8")).redMode === true;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 /** True while something is listening on the loopback port. */
@@ -131,8 +127,7 @@ export async function statusLines() {
   const port = daemonPort();
   const task = autoStart();
   const elevated = task ? task.elevated : isElevated();
-  const rm = redMode();
-  const gaps = redModeGaps(rm);
+  const gaps = redModeGaps(true);
   const lines = [
     `elevated: ${elevated ? "yes — ordinary programs cannot stop the daemon" : "no — the daemon runs with your rights"}`,
     task
@@ -143,11 +138,9 @@ export async function statusLines() {
       : "restart policy: none — a stop stays stopped",
     `ports: ${port} daemon, ${port + 10} loopback page, ${Number(process.env.RH_CLI_PORT) || 4679} cli`,
     `data: ${DATA_DIR}`,
-    !rm
-      ? "redmode: off — standard remote control"
-      : gaps.length
-        ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`
-        : "redmode: on — proctoring bypass armed",
+    gaps.length
+      ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`
+      : "redmode: on — proctoring bypass armed",
   ];
   const up = await listening(port);
   lines.push(`running: ${up ? "yes" : "no"}`);

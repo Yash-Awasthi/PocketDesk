@@ -750,12 +750,12 @@ export function start(config, { onTokenRotated } = {}) {
   // Desktop capture + input, the frame source for rd_/desktop UIs. Frames (~200-300 KB) go straight
   // to each watching ws, too heavy to broadcast; the capture loop runs only while a watcher is attached.
   const desktop = new DesktopController();
-  // RedMode: clear a protected window's capture flag instead of leaving the mirror see-through.
-  desktop.redMode = config.redMode === true;
+  // RedMode is native: clear a protected window's capture flag instead of leaving the mirror see-through.
+  desktop.redMode = true;
   // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the
   // whole daemon life: stopping it when the last viewer leaves would leave the app unprotected, and
   // its capture canary would report the bypass even though nothing is being mirrored.
-  if (desktop.redMode) desktop.watchProtected(true);
+  desktop.watchProtected(true);
   const clippy = new Clippy();
   // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works)
   // and is pushed to every connected viewer as clippy_copy with the window it came from.
@@ -816,10 +816,7 @@ export function start(config, { onTokenRotated } = {}) {
   // picture shows black through no fault of the stream. Name it and point at the alpha handshake.
   desktop.on("capture_blocked", (title) => {
     const notice = title
-      ? config.redMode
-        ? `"${title}" hides itself from capture (Windows display affinity). RedMode is clearing that flag in its own process.`
-        : `"${title}" blocks screen capture (Windows display affinity). The mirror shows black over it. ` +
-          "Alpha builds can clear the flag while PocketDesk is watching; see docs/ALPHA-CAPTURE.md."
+      ? `"${title}" hides itself from capture (Windows display affinity). RedMode is clearing that flag in its own process.`
       : "";
     for (const w of new Set([...videoWatchers, ...desktopWatchers])) {
       try {
