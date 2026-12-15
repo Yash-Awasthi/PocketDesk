@@ -104,17 +104,26 @@ for (const name of [...cargoNames].sort()) {
 }
 
 const catalog = read("app/gradle/libs.versions.toml").split(/\r?\n/);
-let inLibraries = false;
+let section = "";
 const libraries = [];
+const versions = new Map();
 for (const line of catalog) {
   const head = /^\s*\[([^\]]+)\]\s*$/.exec(line);
   if (head) {
-    inLibraries = head[1].trim() === "libraries";
+    section = head[1].trim();
     continue;
   }
-  if (!inLibraries) continue;
+  if (section === "versions") {
+    const v = /^([A-Za-z0-9_.-]+)\s*=\s*"([^"]+)"/.exec(line.trim());
+    if (v) versions.set(v[1], v[2]);
+    continue;
+  }
+  if (section !== "libraries") continue;
   const m = /^([A-Za-z0-9_.-]+)\s*=\s*\{\s*module\s*=\s*"([^"]+)"/.exec(line.trim());
-  if (m) libraries.push({ alias: m[1], module: m[2] });
+  if (!m) continue;
+  const ref = /version\.ref\s*=\s*"([^"]+)"/.exec(line);
+  const inline = /\bversion\s*=\s*"([^"]+)"/.exec(line);
+  libraries.push({ alias: m[1], module: m[2], pinned: ref ? versions.get(ref[1]) : inline?.[1] });
 }
 check(`the Gradle catalog has library aliases (${libraries.length})`, libraries.length > 10);
 const gradleCells = new Map();
@@ -129,39 +138,35 @@ for (const { alias, module } of libraries) {
     !!row && row.module === module,
   );
 }
+for (const { alias, pinned } of libraries.filter((l) => l.pinned)) {
+  const row = gradleCells.get(alias);
+  check(`LICENCES.md records ${alias} at the pinned ${pinned}`, row?.version === pinned);
+}
 
 // 6. Where a Gradle cache exists, the recorded version and licence are re-read from its POM.
 const cache = path.join(os.homedir(), ".gradle", "caches", "modules-2", "files-2.1");
 if (fs.existsSync(cache)) {
-  const pomFor = (module) => {
+  // Only the recorded version's POM counts: a cache also holds other versions, and lacks
+  // whatever this machine never built, so neither says anything about the table.
+  const pomFor = (module, v) => {
     const [group, artifact] = module.split(":");
-    const dir = path.join(cache, group, artifact);
-    if (!fs.existsSync(dir)) return null;
-    const versions = fs.readdirSync(dir).filter((v) => fs.statSync(path.join(dir, v)).isDirectory());
-    for (const v of versions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).reverse()) {
-      const stack = [path.join(dir, v)];
-      while (stack.length) {
-        const d = stack.pop();
-        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-          const p = path.join(d, e.name);
-          if (e.isDirectory()) stack.push(p);
-          else if (e.name.endsWith(".pom")) return { version: v, file: p };
-        }
+    const stack = [path.join(cache, group, artifact, v)];
+    if (!v || !fs.existsSync(stack[0])) return null;
+    while (stack.length) {
+      const d = stack.pop();
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) stack.push(p);
+        else if (e.name.endsWith(".pom")) return { version: v, file: p };
       }
     }
     return null;
   };
   let resolved = 0;
-  for (const { alias, module } of libraries) {
+  for (const { alias, module, pinned } of libraries) {
     const row = gradleCells.get(alias);
-    const hit = pomFor(module);
-    if (!hit) {
-      check(
-        `${alias} is marked unverified when the cache has no POM`,
-        /not resolved/.test(row?.licence || ""),
-      );
-      continue;
-    }
+    const hit = pomFor(module, pinned || row?.version);
+    if (!hit) continue;
     resolved += 1;
     const pom = fs.readFileSync(hit.file, "utf8");
     const m = /<licenses>[\s\S]*?<license>[\s\S]*?<name>([^<]+)<\/name>/.exec(pom);
