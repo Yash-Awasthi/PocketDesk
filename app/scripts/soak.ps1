@@ -34,7 +34,7 @@ function Get-Sample {
   if (-not $total) { $total = ($mem | Select-String "^\s*TOTAL\s+(\d+)" | Select-Object -First 1).Matches.Groups[1].Value }
   $native = ($mem | Select-String "Native Heap:\s+(\d+)" | Select-Object -First 1).Matches.Groups[1].Value
   if (-not $native) { $native = ($mem | Select-String "^\s*Native Heap\s+(\d+)" | Select-Object -First 1).Matches.Groups[1].Value }
-  $stats = & $Adb logcat -d -s "PocketDesk.stats:I" -T 1 2>$null | Select-Object -Last 1
+  $stats = & $Adb logcat -d -s "PocketDesk.stats:I" 2>$null | Select-String "PocketDesk\.stats" | Select-Object -Last 1 | ForEach-Object { $_.Line }
   [pscustomobject]@{
     Second   = 0
     TotalMb  = if ($total) { [math]::Round([double]$total / 1024, 1) } else { $null }
