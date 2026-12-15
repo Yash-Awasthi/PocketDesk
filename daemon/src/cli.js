@@ -367,6 +367,12 @@ if (cmd === "--version" || cmd === "version") {
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
   console.log(`redmode: ${cfg.redMode ? "on" : "off"} — applies when the daemon next starts`);
+  if (cfg.redMode) {
+    // Turning the switch on is not the same as the bypass working: say what is still missing.
+    const { redModeGaps } = await import("./status.js");
+    const gaps = redModeGaps(true);
+    if (gaps.length) console.log(`warning: ${gaps.join("; ")}; install.ps1 -Protected fixes both`);
+  }
 } else {
   fail(`unknown command: ${cmd}`);
 }

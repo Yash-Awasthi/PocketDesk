@@ -111,11 +111,28 @@ function autoStart() {
   return null;
 }
 
+/**
+ * What RedMode needs and does not have here. The gate and the canary cover have to reach an app that
+ * runs elevated, and the daemon has to come back after the app force-closes it; without both, the
+ * mirror keeps a see-through hole or stays dead, so the switch is on but the bypass is not.
+ */
+export function redModeGaps(on = redMode()) {
+  if (!on) return [];
+  const task = autoStart();
+  const elevated = task ? task.elevated : isElevated();
+  const gaps = [];
+  if (!elevated) gaps.push("the daemon is not elevated, so an elevated app cannot be gated");
+  if (!(task && task.restarts)) gaps.push("no restart policy, so a force-closed daemon stays down");
+  return gaps;
+}
+
 /** The five lines `--status` promises, in order, plus whether anything is running. */
 export async function statusLines() {
   const port = daemonPort();
   const task = autoStart();
   const elevated = task ? task.elevated : isElevated();
+  const rm = redMode();
+  const gaps = redModeGaps(rm);
   const lines = [
     `elevated: ${elevated ? "yes — ordinary programs cannot stop the daemon" : "no — the daemon runs with your rights"}`,
     task
@@ -126,7 +143,11 @@ export async function statusLines() {
       : "restart policy: none — a stop stays stopped",
     `ports: ${port} daemon, ${port + 10} loopback page, ${Number(process.env.RH_CLI_PORT) || 4679} cli`,
     `data: ${DATA_DIR}`,
-    `redmode: ${redMode() ? "on — proctoring bypass armed" : "off — standard remote control"}`,
+    !rm
+      ? "redmode: off — standard remote control"
+      : gaps.length
+        ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected fixes both`
+        : "redmode: on — proctoring bypass armed",
   ];
   const up = await listening(port);
   lines.push(`running: ${up ? "yes" : "no"}`);

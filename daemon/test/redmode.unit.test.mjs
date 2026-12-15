@@ -60,7 +60,7 @@ try {
   const off = await statusLines();
   check("status says redmode is off", off.some((l) => l.startsWith("redmode: off")));
 
-  // 6. The CLI toggle flips config.json.
+  // 6. The CLI toggle flips config.json, and warns when the install cannot carry the bypass.
   const cli = (flag) =>
     execFileSync(process.execPath, ["src/cli.js", "redmode", flag], {
       cwd: daemon,
@@ -68,11 +68,18 @@ try {
       encoding: "utf8",
     });
   fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ port: 18766 }));
-  cli("on");
+  const warmed = cli("on");
   check(
     "cli redmode on sets config.json",
     JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).redMode === true,
   );
+  const degraded = on.some((l) => l.startsWith("redmode: on but degraded"));
+  check(
+    "cli redmode on warns exactly when the install cannot carry the bypass",
+    /warning:/.test(warmed) === degraded && (!degraded || /install\.ps1 -Protected/.test(warmed)),
+  );
+  const offWords = cli("off");
+  check("cli redmode off has no warning", !/warning:/.test(offWords));
   cli("off");
   check(
     "cli redmode off clears config.json",
