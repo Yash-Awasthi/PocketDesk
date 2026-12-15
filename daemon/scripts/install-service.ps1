@@ -42,6 +42,8 @@ if ($Protect) {
     foreach ($f in "PocketDeskLauncher.exe", "PocketDesk.exe") { Copy-Item (Join-Path $InstallDir $f) $Protect -Force }
     robocopy $DaemonDir (Join-Path $Protect "daemon") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "copying the daemon into $Protect failed (robocopy $LASTEXITCODE)" }
+    # The daemon reads VERSION from beside the copied tree, never from the checkout it came from.
+    Copy-Item (Join-Path (Split-Path -Parent $DaemonDir) "VERSION") $Protect -Force
     # A reused system ffmpeg is snapshotted too: the elevated daemon never looks on PATH.
     $ff = Join-Path $InstallDir "ffmpeg\ffmpeg.exe"
     if (-not (Test-Path $ff)) { $ff = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source }
@@ -122,6 +124,8 @@ if ($Console) {
     Copy-Item (Join-Path $root "node\node.exe") (Join-Path $root "node\PocketDeskConsoleDaemon.exe") -Force
     robocopy $DaemonDir (Join-Path $root "daemon") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "copying the daemon into the protected root failed (robocopy $LASTEXITCODE)" }
+    # Same reason as -Protect: the SYSTEM daemon reads VERSION from beside its copied tree.
+    Copy-Item (Join-Path (Split-Path -Parent $DaemonDir) "VERSION") $root -Force
     $srcFfmpeg = Join-Path $InstallDir "ffmpeg"
     if (Test-Path (Join-Path $srcFfmpeg "ffmpeg.exe")) { robocopy $srcFfmpeg (Join-Path $root "ffmpeg") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null }
 
@@ -212,12 +216,12 @@ if ($Protected) {
     Write-Warning "An elevated daemon cannot be stopped by ordinary programs: only Task Manager (as"
     Write-Warning "administrator) or 'schtasks /End /TN PocketDesk' (as administrator). Everything else"
     Write-Warning "works the same. Skip -Protected unless you must control elevated windows."
-    $protected = Join-Path $env:ProgramFiles ("PocketDesk\" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
-    $protectArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Protect', "`"$protected`"",
+    $protectDir = Join-Path $env:ProgramFiles ("PocketDesk\" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    $protectArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Protect', "`"$protectDir`"",
                      '-InstallDir', "`"$InstallDir`"", '-DaemonDir', "`"$DaemonDir`"")
-    Write-Host "  copying PocketDesk to $protected (elevation required)"
+    Write-Host "  copying PocketDesk to $protectDir (elevation required)"
     try { $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList $protectArgs } catch { throw "elevation declined: -Protected needs it" }
-    if ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $protected "PocketDesk.ini"))) { throw "copying PocketDesk to $protected failed" }
+    if ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $protectDir "PocketDesk.ini"))) { throw "copying PocketDesk to $protectDir failed" }
     # Staged copies are not run; left here they would only invite elevating something any program can replace.
     foreach ($f in "PocketDeskLauncher.exe", "PocketDesk.exe", "PocketDesk.ini") { Remove-Item (Join-Path $InstallDir $f) -Force -ErrorAction SilentlyContinue }
     if (-not $NoStart) { Start-ScheduledTask -TaskName "PocketDesk" }

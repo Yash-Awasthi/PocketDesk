@@ -60,6 +60,8 @@ try {
     if (Test-Path $daemon) { Remove-Item -Recurse -Force $daemon }
     robocopy $srcDaemon $daemon /E /XD node_modules /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "copying the daemon failed (robocopy $LASTEXITCODE)" }
+    # The daemon reads VERSION from beside its own tree, which in a checkout is the repo root.
+    Copy-Item (Join-Path $srcRoot "VERSION") (Join-Path $InstallDir "app") -Force
     Copy-Item (Join-Path $srcRoot "uninstall.ps1") $InstallDir -Force
 
     # 2. Node.js: a Node 24+ already on PATH is reused, otherwise a private copy. node-pty uses
@@ -181,11 +183,11 @@ try {
                 $cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json
                 if (Get-NetTCPConnection -State Listen -LocalPort $cfg.port -ErrorAction SilentlyContinue) {
                     # The launcher checks the listener's certificate before handing the token to a browser.
-                    $protected = Join-Path $env:ProgramFiles ("PocketDesk\" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+                    $protectDir = Join-Path $env:ProgramFiles ("PocketDesk\" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
                     # Under Smart App Control the compiled launcher is blocked; its script twin does the same check.
                     if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState -eq 1) {
-                        Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$protected\daemon\scripts\open-pairing.ps1`""
-                    } else { Start-Process (Join-Path $protected "PocketDeskLauncher.exe") }
+                        Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$protectDir\daemon\scripts\open-pairing.ps1`""
+                    } else { Start-Process (Join-Path $protectDir "PocketDeskLauncher.exe") }
                     break
                 }
             }

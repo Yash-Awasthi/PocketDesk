@@ -6,7 +6,13 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export const VERSION = fs.readFileSync(path.join(here, "..", "..", "VERSION"), "utf8").trim();
+// A checkout keeps VERSION at the repo root; an installed copy carries the same file beside the
+// daemon tree, so the daemon never has to reach outside its own folder.
+const candidates = [path.join(here, "..", "..", "VERSION"), path.join(here, "..", "VERSION")];
+const versionFile = candidates.find((file) => fs.existsSync(file));
+if (!versionFile) throw new Error(`VERSION is missing beside the daemon (looked in ${candidates.join(", ")})`);
+
+export const VERSION = fs.readFileSync(versionFile, "utf8").trim();
 
 // The wire protocol version is declared once, by the compatibility baseline beside daemon/src.
 // The server, the generated compat file and the contract test all read this export, so a

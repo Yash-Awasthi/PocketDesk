@@ -5,11 +5,30 @@ import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";
 
 const install = fs.readFileSync(path.join(REPO, "daemon", "scripts", "install-service.ps1"), "utf8");
+const rootInstall = fs.readFileSync(path.join(REPO, "install.ps1"), "utf8");
 const consoleCs = fs.readFileSync(
   path.join(REPO, "daemon", "scripts", "console", "PocketDeskConsole.cs"),
   "utf8",
 );
 const launcherCs = fs.readFileSync(path.join(REPO, "daemon", "scripts", "PocketDeskLauncher.cs"), "utf8");
+
+// A param block constrains its variables to the declared type, and PowerShell names are
+// case-insensitive: `[switch]$Protected` plus a later `$protected = "C:\..."` makes the switch
+// receive a string and the script dies. Both installers write the Program Files path once, so the
+// guard has to stay ahead of that line.
+const shadowed = (src) =>
+  [...src.matchAll(/\[switch\]\$(\w+)/gi)]
+    .map((m) => m[1])
+    .filter((name) => new RegExp("\\$" + name + "\\s*=", "i").test(src));
+check("the daemon installer never assigns over a switch parameter", shadowed(install).length === 0);
+check("the root installer never assigns over a switch parameter", shadowed(rootInstall).length === 0);
+// The daemon refuses to start without VERSION beside its own tree, and neither install keeps the
+// checkout layout, so each copied tree carries the file with it.
+check("the app install copies VERSION beside the daemon tree", rootInstall.includes('Copy-Item (Join-Path $srcRoot "VERSION")'));
+check(
+  "the protected and SYSTEM copies carry VERSION",
+  [...install.matchAll(/Copy-Item \(Join-Path \(Split-Path -Parent \$DaemonDir\) "VERSION"\)/g)].length === 2,
+);
 
 check("no shortcut is created on the desktop", !/CreateShortcut\([^)]*Desktop/.test(install));
 check(
@@ -81,7 +100,7 @@ check("the SYSTEM daemon leaves CLI port 4679 to the user daemon", /RH_CLI_PORT=
 // user's own folder and needs no admin rights at all.
 check(
   "the protected launcher runs from an admin-only Program Files copy",
-  /\$protected = Join-Path \$env:ProgramFiles/.test(install) &&
+  /\$protectDir = Join-Path \$env:ProgramFiles/.test(install) &&
     install.includes('New-ScheduledTaskAction -Execute $exe -Argument "--supervise"'),
 );
 check(
