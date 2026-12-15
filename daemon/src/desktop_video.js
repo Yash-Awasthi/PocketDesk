@@ -155,6 +155,15 @@ const LADDER = ["low", "saver", "balanced", "quality"];
 /** Packet kinds, first byte of every binary message. */
 export const KIND = { config: 0, key: 1, delta: 2, audio: 3 };
 
+/**
+ * Frames per keyframe: one a second by default. RH_GOP_FRAMES is a soak-test knob: each keyframe
+ * opens a new iroh stream, so a small value shows a per-stream leak in minutes instead of an hour.
+ */
+export function gopFrames(fps, env = process.env) {
+  const n = Math.round(Number(env.RH_GOP_FRAMES));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 600) : fps;
+}
+
 /* * ffmpeg arguments for one encoder; a monitor on another GPU needs its own D3D11 device. */
 export function ffmpegArgs(enc, presetName, monitor, platform = process.platform, capKbps = 0) {
   const p = presetWithCap(presetName, capKbps);
@@ -180,7 +189,7 @@ export function ffmpegArgs(enc, presetName, monitor, platform = process.platform
     enc,
     ...ENCODERS[enc](p.q, p),
     "-g",
-    String(p.fps),
+    String(gopFrames(p.fps)),
     "-bf",
     "0",
     "-maxrate",

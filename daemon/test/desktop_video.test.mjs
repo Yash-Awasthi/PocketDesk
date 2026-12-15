@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DesktopVideo, ENCODER_ORDER, FlvToAnnexB, FrameReader, KIND, av1WithSequenceHeader, ffmpegArgs, seiStamp, splitConfig, stampFrame, STAMP_UUID } from "../src/desktop_video.js";
+import { DesktopVideo, ENCODER_ORDER, FlvToAnnexB, FrameReader, KIND, av1WithSequenceHeader, ffmpegArgs, gopFrames, seiStamp, splitConfig, stampFrame, STAMP_UUID } from "../src/desktop_video.js";
 import { macMonitors } from "../src/desktop_capture.js";
 
 function tag(type, body) {
@@ -193,4 +193,14 @@ test("Linux X11 grabs one monitor's rectangle, and VA-API gets frames on the GPU
   assert.equal(v[v.indexOf("-vaapi_device") + 1], "/dev/dri/renderD128");
   assert.match(v[v.indexOf("-vf") + 1], /format=nv12,hwupload$/);
   assert.equal(v[v.indexOf("-b:v") + 1], "6M");
+});
+
+test("keyframe interval: one a second unless RH_GOP_FRAMES asks for a soak test", () => {
+  assert.equal(gopFrames(30, {}), 30);
+  assert.equal(gopFrames(30, { RH_GOP_FRAMES: "1" }), 1);
+  assert.equal(gopFrames(60, { RH_GOP_FRAMES: "5" }), 5);
+  // Nonsense and out-of-range values fall back or clamp; ffmpeg never sees 0 or a huge GOP.
+  assert.equal(gopFrames(30, { RH_GOP_FRAMES: "0" }), 30);
+  assert.equal(gopFrames(30, { RH_GOP_FRAMES: "abc" }), 30);
+  assert.equal(gopFrames(30, { RH_GOP_FRAMES: "100000" }), 600);
 });

@@ -171,6 +171,7 @@ fun DesktopScreen(
     }
     val dims = if (video) videoSize else frame?.let { IntSize(it.width, it.height) }
     var rate by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
     LaunchedEffect(video) {
         var b = ws.videoBytes
         var f = ws.videoFrames
@@ -183,6 +184,9 @@ fun DesktopScreen(
                 (if (ws.desktopRtt >= 0) " (ping ${ws.desktopRtt})" else "")
             b = ws.videoBytes
             f = ws.videoFrames
+            detail = streamDetail(videoSize, ws.desktopCodec)
+            // One line every 10 s: a soak test reads memory over time from logcat without opening the app.
+            if (tick % 10 == 0) android.util.Log.i("PocketDesk.stats", "$detail · $rate · ${ws.route}")
         }
     }
     LaunchedEffect(dims) {
@@ -623,6 +627,14 @@ fun DesktopScreen(
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
+                        // Resolution, codec and this app's memory: a leak shows here as a number that only climbs.
+                        if (video && ws.desktopStreaming && detail.isNotEmpty()) Text(
+                            detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("desktop.detail"),
+                        )
                     }
                     TextButton(onClick = { ws.desktopViewOnly = !ws.desktopViewOnly; ws.desktopStartVideo() }) {
                         Text(if (ws.desktopViewOnly) "View only" else "Control", maxLines = 1, softWrap = false)
@@ -810,6 +822,15 @@ private fun videoView(
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
     }
+}
+
+/** "1920×1080 H264 · mem 142 MB (native 61)": the picture as decoded, and the app's Java plus native heap. */
+internal fun streamDetail(size: IntSize?, codec: String): String {
+    val rt = Runtime.getRuntime()
+    val javaMb = (rt.totalMemory() - rt.freeMemory()) shr 20
+    val nativeMb = android.os.Debug.getNativeHeapAllocatedSize() shr 20
+    val res = size?.let { "${it.width}×${it.height} " } ?: ""
+    return "$res${codec.uppercase()} · mem ${javaMb + nativeMb} MB (native $nativeMb)"
 }
 
 private val MOUSE_BUTTONS = arrayOf("left", "right", "middle")
