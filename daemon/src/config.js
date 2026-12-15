@@ -96,6 +96,9 @@ export function loadConfig() {
   cfg.connPassword = cfg.connPassword ?? null;
   cfg.controlAllowed = cfg.controlAllowed !== false;
   cfg.remoteOn = cfg.remoteOn !== false;
+  // RedMode: the proctoring-bypass switch. RH_RED_MODE=1 arms it for this run; config.json keeps it.
+  cfg.redMode =
+    process.env.RH_RED_MODE !== undefined ? process.env.RH_RED_MODE !== "0" : cfg.redMode === true;
   // No password means the pairing token alone is full remote control forever: worth a loud nudge
   // every start, since nothing else in the flow forces one (the pair page can set it, see /access).
   if (!envDriven && !cfg.connPassword) {
@@ -124,6 +127,7 @@ export function saveConfig(cfg) {
         connPassword: cfg.connPassword ?? null,
         controlAllowed: cfg.controlAllowed !== false,
         remoteOn: cfg.remoteOn !== false,
+        redMode: cfg.redMode === true,
         stream: { maxKbps: Number(cfg.stream?.maxKbps) || 0 },
       },
       null,

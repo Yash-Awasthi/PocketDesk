@@ -33,9 +33,9 @@ const run = (env) =>
 // 2. Every promised line is there, in order, with the values this machine actually has.
 const out = run({});
 const lines = out.trim().split("\n");
-const order = ["elevated:", "auto-start:", "restart policy:", "ports:", "data:"];
+const order = ["elevated:", "auto-start:", "restart policy:", "ports:", "data:", "redmode:"];
 check(
-  `all five promised lines are printed${out.includes("elevated:") ? "" : ": " + out}`,
+  `the documented lines are printed in order${out.includes("elevated:") ? "" : ": " + out}`,
   order.every((label, i) => lines[i]?.startsWith(label)),
 );
 check(
@@ -43,7 +43,7 @@ check(
   lines[3].includes(`${PORT} daemon, ${PORT + 10} loopback page, 4679 cli`),
 );
 check("the data folder is the one in use", lines[4] === `data: ${home}`);
-check("a daemon that is not running is reported as not running", lines[5] === "running: no");
+check("a daemon that is not running is reported as not running", lines[6] === "running: no");
 if (process.platform === "win32") {
   const task = parseTaskXml(taskXml());
   // With no task installed the line reports this shell's token, which is what a person
@@ -70,7 +70,7 @@ try {
   const live = run({ RH_CLI_PORT: String(PORT + 1) })
     .trim()
     .split("\n");
-  check(`a running daemon is reported${live[5] ? "" : ": no line"}`, live[5] === "running: yes");
+  check(`a running daemon is reported${live[6] ? "" : ": no line"}`, live[6] === "running: yes");
 } catch (e) {
   check(`no error (${e.message})`, false);
 } finally {

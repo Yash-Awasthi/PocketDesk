@@ -19,6 +19,15 @@ export function daemonPort() {
   }
 }
 
+/** True when config.json has the RedMode switch on. */
+export function redMode() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(DATA_DIR, "config.json"), "utf8")).redMode === true;
+  } catch {
+    return false;
+  }
+}
+
 /** True while something is listening on the loopback port. */
 export function listening(port) {
   return new Promise((resolve) => {
@@ -117,6 +126,7 @@ export async function statusLines() {
       : "restart policy: none — a stop stays stopped",
     `ports: ${port} daemon, ${port + 10} loopback page, ${Number(process.env.RH_CLI_PORT) || 4679} cli`,
     `data: ${DATA_DIR}`,
+    `redmode: ${redMode() ? "on — proctoring bypass armed" : "off — standard remote control"}`,
   ];
   const up = await listening(port);
   lines.push(`running: ${up ? "yes" : "no"}`);

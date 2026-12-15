@@ -356,6 +356,17 @@ if (cmd === "--version" || cmd === "version") {
   console.log(
     `session recording ${fs.existsSync(flag) ? "on" : "off"}: terminals are saved to ${path.join(home, "recordings")}`,
   );
+} else if (cmd === "redmode") {
+  if (id !== "on" && id !== "off") fail("redmode: say on or off");
+  const file = path.join(home, "config.json");
+  let cfg = {};
+  try {
+    cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {}
+  cfg.redMode = id === "on";
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  console.log(`redmode: ${cfg.redMode ? "on" : "off"} — applies when the daemon next starts`);
 } else {
   fail(`unknown command: ${cmd}`);
 }
