@@ -146,7 +146,7 @@ export async function statusLines() {
     !rm
       ? "redmode: off — standard remote control"
       : gaps.length
-        ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected fixes both`
+        ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`
         : "redmode: on — proctoring bypass armed",
   ];
   const up = await listening(port);
