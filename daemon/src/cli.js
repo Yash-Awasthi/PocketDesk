@@ -138,8 +138,9 @@ async function stop() {
       .join(";");
     await powershell(
       `schtasks /End /TN PocketDesk 2>$null | Out-Null;` +
-        // Unique pids: a second taskkill on an already dead pid can hit a reused one.
-        `@(${holders}) | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null };` +
+        // A socket can outlive its owner, and the stale pid can be reused: a process that started
+        // after the socket was created is not its owner. Unique pids, so a dead one is never hit twice.
+        `@(${holders}) | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.StartTime -le $_.CreationTime) { $p.Id } } | Sort-Object -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null };` +
         // The PowerShell capture/input helpers run from the data folder, not from the daemon's process tree.
         `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('${path.join(home, "helpers")}', [StringComparison]::OrdinalIgnoreCase) -ge 0 } |` +
         ` ForEach-Object { taskkill /T /F /PID $_.ProcessId 2>$null | Out-Null }`,
