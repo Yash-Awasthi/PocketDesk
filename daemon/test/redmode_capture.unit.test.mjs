@@ -73,7 +73,7 @@ check("no cover for an empty list", coverTarget(true, []) === 0);
 check("no cover for an entry without a handle", coverTarget(true, [{ title: "x" }]) === 0);
 check("the helper can paint the corner", src.includes("public static class RHCover"));
 check("the cover is big enough for 8..24 px at 1.6x zoom", src.includes("24.0 * 1.6"));
-check("the cover is parented under the app window", src.includes("SetParent(cover, parent)"));
+check("the cover is a topmost popup above the page", src.includes("EX_TOPMOST") && src.includes("WS_POPUP"));
 check("the cover takes the colour just beside it", src.includes("static uint Sample"));
 check("the overlay op drives the cover", src.includes("if ($op -eq 'overlay')"));
 check("the find op locates the app after a restart", src.includes("[RHD]::FindJson($n)"));

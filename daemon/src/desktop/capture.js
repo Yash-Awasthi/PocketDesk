@@ -1031,13 +1031,13 @@ public static class RHCover {
   [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr h, IntPtr r);
   [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint c);
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
-  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
-  [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr c, IntPtr p);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr h, IntPtr r, bool e);
   [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
   [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref WPT p);
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
@@ -1056,8 +1056,8 @@ public static class RHCover {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WCLS { public uint style; public IntPtr proc; public int clsExtra, wndExtra; public IntPtr inst, icon, cursor, brush; public string menu, name; }
   delegate IntPtr WNDP(IntPtr h, uint m, IntPtr w, IntPtr l);
 
-  const uint WS_POPUP = 0x80000000, WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000;
-  const uint EX_NOACTIVATE = 0x08000000, EX_TRANSPARENT = 0x00000020;
+  const uint WS_POPUP = 0x80000000;
+  const uint EX_TOPMOST = 0x00000008, EX_TRANSPARENT = 0x00000020, EX_TOOLWINDOW = 0x00000080, EX_NOACTIVATE = 0x08000000;
   const uint SWP_NOACTIVATE = 0x0010, SWP_SHOW = 0x0040;
   const uint CLR_INVALID = 0xFFFFFFFF;
   const uint REBUILD = 0x8000 + 1; // WM_APP + 1, posted to the cover thread
@@ -1099,22 +1099,14 @@ public static class RHCover {
   }
 
   /**
-   * Make a new cover over the app window. A WS_CHILD whose parent belongs to another process is the
-   * cleanest home: it moves with the app, and their window enumeration cannot see it. Some windows
-   * refuse that create (a foreign WS_CHILD of the app's Chrome window is denied), so the fallbacks
-   * are a window of ours adopted with SetParent, and finally a plain window over the corner.
+   * Make a new cover over the app window. A top-level popup, not a child: Chromium paints through
+   * DirectComposition, which covers every GDI child window, so a child cover exists but the canary
+   * stays visible. A topmost popup is composed above the page and lands in the screen capture, so
+   * it hides the canary there while the page still shows its own header behind it.
    */
   static void Build(IntPtr parent, int size) {
     if (cover != IntPtr.Zero && IsWindow(cover)) DestroyWindow(cover);
-    cover = IntPtr.Zero;
-    if (parent != IntPtr.Zero)
-      cover = CreateWindowExW(EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_CHILD | WS_VISIBLE, 0, 0, size, size, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-    if (cover == IntPtr.Zero && parent != IntPtr.Zero) {
-      cover = CreateWindowExW(EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-      if (cover != IntPtr.Zero) SetParent(cover, parent);
-    }
-    if (cover == IntPtr.Zero)
-      cover = CreateWindowExW(EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    cover = CreateWindowExW(EX_TOPMOST | EX_TOOLWINDOW | EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
   }
 
   static IntPtr Paint(IntPtr h, uint m, IntPtr w, IntPtr l) {
@@ -1164,6 +1156,15 @@ public static class RHCover {
     try { return GetDpiForWindow(h); } catch { return 96; }
   }
 
+  /** Minimized or on another virtual desktop: nothing to cover on the screen the app actually paints. */
+  static bool Hidden(IntPtr h) {
+    if (IsIconic(h)) return true;
+    try {
+      int cloaked;
+      return DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0;
+    } catch { return false; }
+  }
+
   /** Big enough for the canary at 8..24 CSS px, up to 1.6x page zoom, on any DPI. */
   static int Size(int dpi) {
     double s = dpi > 0 ? dpi / 96.0 : 1.0;
@@ -1190,6 +1191,11 @@ public static class RHCover {
     if (parentHwnd == 0) return Json(false, "error", Quoted("no_parent"));
     IntPtr target = new IntPtr(parentHwnd);
     if (!IsWindow(target)) return Json(false, "error", Quoted("stale_parent"));
+    if (Hidden(target)) {
+      if (cover != IntPtr.Zero && IsWindow(cover)) ShowWindow(cover, 0);
+      return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted("hidden") + "," +
+        Q + "hwnd" + Q + ":" + cover.ToInt64() + "}";
+    }
     if (!EnsureThread()) return Json(false, "error", Quoted("thread_not_started"));
     int size = Size(Dpi(target));
     // A new window is only made when there is none, or when the app made a new main window: a
@@ -1197,19 +1203,14 @@ public static class RHCover {
     bool fresh = cover == IntPtr.Zero || !IsWindow(cover) || builtFor != target;
     if (fresh && !Rebuild(target, size)) return Json(false, "error", Quoted("cover_not_created"));
     builtFor = target;
-    string mode = GetParent(cover) == target ? "child" : "top";
-    if (mode == "child") {
-      SetWindowPos(cover, IntPtr.Zero, 0, 0, size, size, SWP_NOACTIVATE);
-    } else {
-      WPT p = new WPT();
-      ClientToScreen(target, ref p);
-      SetWindowPos(cover, new IntPtr(-1), p.X, p.Y, size, size, SWP_NOACTIVATE);
-    }
+    WPT p = new WPT();
+    ClientToScreen(target, ref p);
+    SetWindowPos(cover, new IntPtr(-1), p.X, p.Y, size, size, SWP_NOACTIVATE | SWP_SHOW);
     ShowWindow(cover, 4); // SW_SHOWNOACTIVATE: a popup made without WS_VISIBLE needs an explicit show
     uint c = Sample(target, size);
     if (c != CLR_INVALID) colour = c;
     InvalidateRect(cover, IntPtr.Zero, true);
-    return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted(mode) + "," +
+    return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted("top") + "," +
       Q + "hwnd" + Q + ":" + cover.ToInt64() + "," +
       Q + "w" + Q + ":" + size + "," + Q + "colour" + Q + ":" + colour + "}";
   }
