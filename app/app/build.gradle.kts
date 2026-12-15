@@ -27,8 +27,8 @@ android {
         applicationId = "com.yasha.pocketdesk"
         minSdk = 30
         targetSdk = 37
-        versionCode = 26
-        versionName = "0.11.0"
+        versionCode = 27
+        versionName = "0.11.2"
         // Instrumented tests run on a device; the runner ships with the debug APK only.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // iroh's native library is ~14 MB per ABI: phones are arm64, debug adds the emulator's.
