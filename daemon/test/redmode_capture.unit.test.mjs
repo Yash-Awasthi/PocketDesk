@@ -61,6 +61,13 @@ check(
     { hwnd: 2, process: "HackerRank", w: 800, h: 600 },
   ]) === 2,
 );
+check(
+  "covers the window that paints the canary, not a bigger test child window",
+  coverTarget(true, [
+    { hwnd: 1, process: "HackerRank", title: "HackerRank Test", w: 1920, h: 1040 },
+    { hwnd: 2, process: "HackerRank", title: "HackerRank App", w: 1200, h: 800 },
+  ]) === 2,
+);
 check("no cover when RedMode is off", coverTarget(false, [{ hwnd: 1 }]) === 0);
 check("no cover for an empty list", coverTarget(true, []) === 0);
 check("no cover for an entry without a handle", coverTarget(true, [{ title: "x" }]) === 0);

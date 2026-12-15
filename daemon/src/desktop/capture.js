@@ -471,27 +471,32 @@ public static class RHD {
   }
 
   /**
-   * The largest visible window of a process whose name contains the needle, or "null". Once a window
-   * is gated it stops counting as a hole, so the cover has to find the app by name after a restart.
+   * The window of a process whose name contains the needle, or "null". Among them the app's own main
+   * window wins, because that is where HackerRank paints its capture canary; otherwise the largest.
+   * Once a window is gated it stops counting as a hole, so the cover has to find the app by name.
    */
   public static string FindJson(string needle) {
     string want = (needle ?? "").ToLowerInvariant();
     IntPtr best = IntPtr.Zero;
-    long bestArea = 0;
+    long bestScore = 0;
     EnumWindows(delegate(IntPtr h, IntPtr p) {
       try {
         if (!IsWindowVisible(h)) return true;
         WRECT r;
         if (!GetWindowRect(h, out r)) return true;
         long area = (long)(r.R - r.L) * (r.B - r.T);
-        if (area <= bestArea) return true;
+        StringBuilder sb = new StringBuilder(256);
+        GetWindowText(h, sb, sb.Capacity);
+        string title = sb.ToString().ToLowerInvariant();
+        long score = area + (title.Contains("hackerrank app") ? 1000000000000L : 0);
+        if (score <= bestScore) return true;
         uint pid = 0;
         GetWindowThreadProcessId(h, out pid);
         string name = "";
         try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant(); } catch { return true; }
         if (want.Length != 0 && name.IndexOf(want) < 0) return true;
         best = h;
-        bestArea = area;
+        bestScore = score;
       } catch { }
       return true;
     }, IntPtr.Zero);
@@ -3101,8 +3106,9 @@ export function autoGateCommand(redMode, info) {
 }
 
 /**
- * The window the canary cover goes on: HackerRank's own window outranks another protected app, and
- * the largest window wins inside one app (the main window, not a child dialog). 0 means nothing.
+ * The window the canary cover goes on: HackerRank's own window outranks another protected app, its
+ * main window outranks a test child window (the canary is painted into the main one), and the
+ * largest window wins inside one app. 0 means nothing.
  */
 export function coverTarget(redMode, holes) {
   if (!redMode || !Array.isArray(holes)) return 0;
@@ -3113,7 +3119,10 @@ export function coverTarget(redMode, holes) {
     if (!hwnd) continue;
     const w = Math.max(0, Number(h.w) || 0);
     const hh = Math.max(0, Number(h.h) || 0);
-    const score = (/hackerrank/i.test(String(h.process || "")) ? 1e12 : 0) + w * hh;
+    const score =
+      (/hackerrank/i.test(String(h.process || "")) ? 1e12 : 0) +
+      (/hackerrank app/i.test(String(h.title || "")) ? 1e9 : 0) +
+      w * hh;
     if (score > bestScore) {
       bestScore = score;
       best = hwnd;
