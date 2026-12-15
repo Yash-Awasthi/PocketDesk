@@ -451,6 +451,25 @@ public static class RHD {
     return b.ToString();
   }
 
+  /**
+   * Every visible window that hides itself from capture, as WinJson entries. A mirror sees one
+   * see-through hole per such window, not only the focused one, so the gate needs all of them.
+   */
+  public static string HolesJson() {
+    List<string> holes = new List<string>();
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      if (holes.Count >= 16) return false;
+      try {
+        if (!IsWindowVisible(h)) return true;
+        uint a;
+        if (!GetWindowDisplayAffinity(h, out a) || (a != 1 && a != 0x11)) return true;
+        holes.Add(WinJson(h));
+      } catch { }
+      return true;
+    }, IntPtr.Zero);
+    return "[" + string.Join(",", holes) + "]";
+  }
+
   /** Pixels of a window (PrintWindow) or of the desktop under the same rect, top-down 32bpp. */
   static byte[] Grab(IntPtr hwnd, int x, int y, int w, int h, bool print, out bool ok) {
     ok = false;
@@ -983,6 +1002,11 @@ while ($true) {
     catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message} | ConvertTo-Json -Compress)) }
     continue
   }
+  if ($op -eq 'holes') {
+    try { [Console]::Out.WriteLine('{"id":' + $cmd.id + ',"ok":true,"holes":' + [RHD]::HolesJson() + '}') }
+    catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message} | ConvertTo-Json -Compress)) }
+    continue
+  }
   if ($op -eq 'fullscreen') {
     try {
       $f = [RHD]::Fullscreen()
@@ -1142,17 +1166,16 @@ export class PsHelper {
 
   /** Write the script to a private .ps1 once (AV-deterministic, no quoting issues). */
   ensureFile() {
-    if (this.file) {
-      try {
-        fs.accessSync(this.file);
-        return this.file;
-      } catch {
-        /* rewrite below */
-      }
-    }
     fs.mkdirSync(path.join(configDir, "helpers"), { recursive: true, mode: 0o700 });
     this.file = path.join(configDir, "helpers", `${this.name}.ps1`);
-    fs.writeFileSync(this.file, this.script, { encoding: "utf8" });
+    // An upgrade must replace a script left by the previous version: the ops live in it.
+    let current = null;
+    try {
+      current = fs.readFileSync(this.file, "utf8");
+    } catch {
+      /* first run */
+    }
+    if (current !== this.script) fs.writeFileSync(this.file, this.script, { encoding: "utf8" });
     return this.file;
   }
 
@@ -2109,7 +2132,8 @@ export class DesktopController extends InputController {
     this.blocked = ""; // focused window that excludes itself from capture
     this.captureModeId = "auto"; // rung order the phone asked for
     this.captureAllowed = false;
-    this.redMode = false; // auto-gate a protected window while it is focused
+    this.redMode = false; // auto-gate every window that hides itself from capture
+    this.protectedBusy = false; // one affinity sweep at a time
     this.protectedTimer = null;
   }
 
@@ -2321,7 +2345,11 @@ export class DesktopController extends InputController {
     this.captureAllowed = !!on;
   }
 
-  /** Poll the focused window's display affinity while anyone watches (video mode included). */
+  /**
+   * Poll the display affinity of visible windows while anyone watches (video mode included).
+   * RedMode gates every protected window, so the mirror has no see-through holes; otherwise it
+   * only names the focused one.
+   */
   watchProtected(on) {
     if (!on || !IS_WIN) {
       clearInterval(this.protectedTimer);
@@ -2330,16 +2358,26 @@ export class DesktopController extends InputController {
     }
     if (this.protectedTimer) return;
     const check = async () => {
+      if (this.protectedBusy) return;
+      this.protectedBusy = true;
       try {
         await this.helperCapture.ensure();
-        const r = await this.helperCapture.cmd({ op: "protected" }, 3000);
-        if (r?.ok) {
-          this._noteBlocked(r.blocked || "");
-          const gate = autoGateCommand(this.redMode, r);
-          if (gate) await this.helperCapture.cmd(gate, 5000).catch(() => {});
+        if (!this.redMode) {
+          const r = await this.helperCapture.cmd({ op: "protected" }, 3000);
+          if (r?.ok) this._noteBlocked(r.blocked || "");
+          return;
         }
+        const r = await this.helperCapture.cmd({ op: "holes" }, 3000);
+        if (!r?.ok) return;
+        const holes = Array.isArray(r.holes) ? r.holes : [];
+        const named = holes.find((h) => h.title) || holes[0] || null;
+        this._noteBlocked(named ? named.title || named.process || "" : "");
+        for (const gate of gateCommands(true, holes))
+          await this.helperCapture.cmd(gate, 5000).catch(() => {});
       } catch {
         /* helper restarting */
+      } finally {
+        this.protectedBusy = false;
       }
     };
     check();
@@ -2707,15 +2745,29 @@ export class DesktopController extends InputController {
 }
 
 /**
- * The gate command for a protected window when RedMode is on, or null. The target is the focused
- * window that excludes itself from capture; the helper's gate op clears the flag from inside it.
+ * Gate commands for windows that hide themselves from capture, while RedMode is on. Each command
+ * carries the window and its process; the helper's gate op clears the flag from inside that process.
  */
+export function gateCommands(redMode, holes) {
+  if (!redMode || !Array.isArray(holes)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const h of holes) {
+    const hwnd = Number(h?.hwnd) || 0;
+    const pid = Number(h?.pid) || 0;
+    if (!hwnd && !pid) continue;
+    const key = hwnd ? `h${hwnd}` : `p${pid}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ op: "gate", action: "on", hwnd, pid });
+  }
+  return out;
+}
+
+/** The single gate command for a focused protected window when RedMode is on, or null. */
 export function autoGateCommand(redMode, info) {
-  if (!redMode || !info || !info.blocked) return null;
-  const hwnd = Number(info.hwnd) || 0;
-  const pid = Number(info.pid) || 0;
-  if (!hwnd && !pid) return null;
-  return { op: "gate", action: "on", hwnd, pid };
+  if (!info || !info.blocked) return null;
+  return gateCommands(redMode, [info])[0] || null;
 }
 
 /** The phone's two capture cases: list or set a mode, and run the gate check. */
