@@ -109,10 +109,7 @@ export function takeRecovery() {
   return codes;
 }
 
-/**
- * Disables two-factor with an unused recovery code, for a lost authenticator.
- * One code per call; the file is gone afterwards, so the owner enrolls again.
- */
+/** Disables two-factor with an unused recovery code, for a lost authenticator. */
 export function recover(given) {
   const f = loadFile();
   if (!f?.secret || !Array.isArray(f.recovery) || !f.recovery.length) return false;

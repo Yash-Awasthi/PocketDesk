@@ -7,10 +7,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
 
-/**
- * Biometric / device-credential gate in front of the app. Re-locks after the app
- * has been in the background for [GRACE_MS]; never locks when no screen lock is set.
- */
+/** Biometric / device-credential gate in front of the app. */
 class AppLock(private val activity: ComponentActivity, private val onUnlocked: () -> Unit) {
 
     private val prefs = activity.getSharedPreferences("pocketdesk", Context.MODE_PRIVATE)
@@ -53,10 +50,8 @@ class AppLock(private val activity: ComponentActivity, private val onUnlocked: (
         private var locked = false
 
         /**
-         * The lock decision on its own, so the grace window can be tested without a phone
-         * that has a screen lock: never lock a phone with no lock set, never lock while the
-         * app has been away for less than [GRACE_MS], and stay locked once locked.
-         * `stoppedAt == 0` means the app has not been stopped yet in this process.
+         * The lock decision on its own, so the grace window can be tested without a phone that has a
+         * screen lock: never lock a phone with no lock set, never lock while the app has been away for...
          */
         internal fun decide(enabled: Boolean, available: Boolean, locked: Boolean, stoppedAt: Long, now: Long): Boolean =
             locked || (enabled && available && (stoppedAt == 0L || now - stoppedAt > GRACE_MS))

@@ -230,9 +230,8 @@ export function start(config, { onTokenRotated } = {}) {
       .flat()
       .filter((ni) => ni?.family === "IPv4" && !ni.internal)
       .map((ni) => ni.address);
-    // The address the QR and the hub link carry must be the one a phone on the same Wi-Fi can dial,
-    // so the usual home ranges win in order. A VPN or Tailscale adapter also answers to a private
-    // range (172.16/12 or 100.64/10) and would otherwise be picked first, making the QR unreachable.
+    // The address the QR and the hub link carry must be the one a phone on the same Wi-Fi can dial, so the
+    // usual home ranges win in order.
     const pick = (re) => all.find((a) => re.test(a));
     return (
       pick(/^192\.168\./) ??
@@ -250,8 +249,7 @@ export function start(config, { onTokenRotated } = {}) {
   let irohEp = null;
   /**
    * The hub page as this machine's own browser gets it: signed in, with the pairing QR, the security
-   * switches and the device list on its This PC page. There is no separate settings document any
-   * more; only loopback requests get these metas, a phone on the LAN gets the plain page.
+   * switches and the device list on its This PC page.
    */
   const pageForPc = () => {
     // The address and relay change with the network, so the QR is rebuilt from the current ticket.
@@ -298,10 +296,7 @@ export function start(config, { onTokenRotated } = {}) {
     return bootstrapPromise;
   }
 
-  // Local, token-gated settings the pair page drives. Security settings live only here, never on the
-  // socket, so a stolen phone or device token can use the PC but cannot change who may reach it.
-  // The route list stays in this file because test/access.test.mjs reads it to prove every entry is
-  // guarded by loopback, the Host header and the pairing token.
+  // Local, token-gated settings the pair page drives.
   function localSettings(req, res) {
     const key = new URL(req.url, "http://x").searchParams.get("k") || "";
     const keyOk = key.length === token.length && crypto.timingSafeEqual(Buffer.from(key), Buffer.from(token));
@@ -752,17 +747,12 @@ export function start(config, { onTokenRotated } = {}) {
   const desktop = new DesktopController();
   // RedMode is native: clear a protected window's capture flag instead of leaving the mirror see-through.
   desktop.redMode = true;
-  // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the
-  // whole daemon life: stopping it when the last viewer leaves would leave the app unprotected, and
-  // its capture canary would report the missing cover even though nothing is being mirrored.
-  // Machine policy decides whether the sweep runs at all: AllowRemoteControl set to 0 parks the
-  // gate/cover sweep, while RedMode itself stays native. The onRemoteChange hook below re-arms it.
+  // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the whole
+  // daemon life: stopping it when the last viewer leaves would leave the app unprotected, and its...
   if (currentPolicy().AllowRemoteControl.allowed !== false) desktop.watchProtected(true);
   const clippy = new Clippy();
-  // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works)
-  // and is pushed to every connected viewer as clippy_copy with the window it came from.
-  // When the game copies to its own clipboard the system clipboard is stale, so the typed
-  // buffer wins whenever it holds anything.
+  // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works) and is pushed
+  // to every connected viewer as clippy_copy with the window it came from.
   clippy.onCopy = async ({ window: win, text, typed, at }) => {
     const clip = typed || text || "";
     if (clip) {
@@ -891,10 +881,8 @@ export function start(config, { onTokenRotated } = {}) {
   let resyncTimer = null;
   let faults = 0; // consecutive restarts that produced no working encoder
   let lastPacketAt = Date.now();
-  // Ctrl+Alt+Del, a UAC prompt or the lock screen switch to the secure desktop, which stops ddagrab
-  // until the switch ends; keep retrying while anyone watches instead of leaving the picture frozen.
-  // After repeated failures on one output the grab falls back to the whole desktop through GDI, which
-  // is software and independent of the GPU that owns the display, so no screen layout is a dead end.
+  // Ctrl+Alt+Del, a UAC prompt or the lock screen switch to the secure desktop, which stops ddagrab until
+  // the switch ends; keep retrying while anyone watches instead of leaving the picture frozen.
   const resync = (delay = 250) => {
     if (resyncTimer) return;
     resyncTimer = setTimeout(async () => {
@@ -946,9 +934,7 @@ export function start(config, { onTokenRotated } = {}) {
     }, delay);
   };
   // A true exclusive-fullscreen app takes the display away from DWM: Desktop Duplication answers
-  // DXGI_ERROR_ACCESS_LOST and GDI comes back black for as long as it holds the screen (Windows' own
-  // docs). No user-mode API can read those pixels at any privilege level, so do not pretend: name it,
-  // keep every other screen live, and return to the chosen one the moment the app lets go.
+  // DXGI_ERROR_ACCESS_LOST and GDI comes back black for as long as it holds the screen (Windows' own...
   let exclusive = null; // { title } while such an app is in front
   let exclusiveTimer = null;
   let stallBusy = false;
@@ -986,7 +972,7 @@ export function start(config, { onTokenRotated } = {}) {
             "so every screen-capture API (Desktop Duplication, GDI, Graphics Capture) reads black, at any privilege level. " +
             "PocketDesk keeps the other screens live and returns to this one when the app leaves fullscreen. " +
             "To mirror the app itself, run it borderless, or restore Windows fullscreen optimizations for it with " +
-            "scripts/fullscreen-capture.ps1 -Exe <game.exe>; see docs/EXCLUSIVE-FULLSCREEN.md.",
+            "scripts/fullscreen-capture.ps1 -Exe <game.exe>.",
         });
       } catch {
         /* watcher vanished mid-send */
@@ -1050,9 +1036,7 @@ export function start(config, { onTokenRotated } = {}) {
     if (videoWatchers.size) resync();
   });
   // A display plugged in, unplugged or rearranged changes the list behind the viewer's back: the phone
-  // keeps its stale picker (and the encoder its old output), so a second screen only appeared after
-  // leaving the connection. While anyone watches, poll the list and push a refresh when it changes;
-  // a restarted encoder also gives every viewer a fresh keyframe of the new picture.
+  // keeps its stale picker (and the encoder its old output), so a second screen only appeared after...
   let monitorSig = "";
   let monitorTimer = null;
   const monitorRefresh = () => {
@@ -1098,8 +1082,6 @@ export function start(config, { onTokenRotated } = {}) {
     monitorTimer.unref?.();
   };
   // PC sound: Windows/Linux encode it separately; macOS's native helper hands it through DesktopVideo.
-  // One AAC ADTS frame per message, kind 3, only to viewers that asked for sound and are not far behind.
-  // Phones playing the PC's sound without watching the screen (the phone as a speaker).
   const audioListeners = new Set();
   const onAudio = (adts) => {
     const msg = Buffer.concat([Buffer.from([3]), adts]);
@@ -1141,9 +1123,7 @@ export function start(config, { onTokenRotated } = {}) {
     }
   }, 10_000).unref();
 
-  // SSH surface: bastion, advanced server and multi-protocol client. ssh2 is the heaviest part of
-  // the import graph and a normal start never opens an SSH panel, so the three managers and their
-  // wiring are created on the first SSH message, once per process.
+  // SSH surface: bastion, advanced server and multi-protocol client.
   const SSH_TYPES = new Set(Object.keys(sshHandlers({})));
   let sshPromise = null;
   function loadSsh() {
@@ -1404,8 +1384,7 @@ export function start(config, { onTokenRotated } = {}) {
     );
 
   // Roadmap 2.1: without TLS the hello (the pairing token) would cross the LAN in cleartext, so a
-  // plaintext daemon answers this machine only. It used to bind every interface and rely on the
-  // firewall; the loopback bind is the guarantee. iroh carries its own encryption and is untouched.
+  // plaintext daemon answers this machine only.
   transport.listen(() => {
     const scheme = useTls ? "wss" : "ws";
     let fp = "";

@@ -1,12 +1,4 @@
-/**
- * Usage Stats — cost/token dashboards from agent stream events.
- *
- * Absorbed from c9watch / flue / orca / cc-pocket (cost + token readouts per
- * session): the daemon already parses claude-stream-json / codex-json; this
- * module keeps per-session aggregates of the usage fields those formats carry
- * (input_tokens, output_tokens, cache tokens, total_cost_usd) and serves them
- * as a dashboard card. Chat.js reports usage on every parsed event.
- */
+/** Usage Stats — cost/token dashboards from agent stream events. */
 
 const MAX_POINTS = 500;
 

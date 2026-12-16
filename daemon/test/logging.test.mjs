@@ -1,6 +1,4 @@
-// One log format, one folder, one rotation rule. The point of the test is the
-// negative half: a token or this account's home folder must never appear in a
-// line that a person may paste into a bug report.
+// One log format, one folder, one rotation rule.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

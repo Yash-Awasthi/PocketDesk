@@ -1,10 +1,6 @@
 /**
- * Linux X11 desktop backend: screen capture via ffmpeg x11grab (wired in desktop_video.js), input
- * via xdotool, monitor geometry via xrandr. Wayland sessions have no X server
- * to grab, so this reports unsupported there; X11 (or XWayland with an X grab) works.
- *
- * The pure helpers here (argument building, xrandr parsing, key mapping) are unit-tested; the spawns
- * that touch a real display cannot run in CI, so they stay thin and degrade when a tool is missing.
+ * Linux X11 desktop backend: screen capture via ffmpeg x11grab (wired in desktop_video.js), input via
+ * xdotool, monitor geometry via xrandr.
  */
 import { execFile, execFileSync } from "node:child_process";
 

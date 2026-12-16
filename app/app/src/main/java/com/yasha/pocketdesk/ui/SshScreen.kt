@@ -29,10 +29,7 @@ import com.yasha.pocketdesk.SSH_SERVERS
 import com.yasha.pocketdesk.SshProfile
 import com.yasha.pocketdesk.WsClient
 
-/**
- * Profiles, keys, known host keys and the daemon's own SSH listeners. The
- * connect secret is asked for per connect and never stored on a profile.
- */
+/** Profiles, keys, known host keys and the daemon's own SSH listeners. */
 @Composable
 fun SshScreen(ws: WsClient, onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }

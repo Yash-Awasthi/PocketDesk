@@ -24,8 +24,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
 
 /**
- * The phone screen as H.264 to the PC: MediaProjection mirrors into a VirtualDisplay drawn
- * straight into the encoder's input surface. Rebuilds at the new size on rotation or fold.
+ * The phone screen as H.264 to the PC: MediaProjection mirrors into a VirtualDisplay drawn straight into
+ * the encoder's input surface.
  */
 class ShareService : Service() {
     private val main = Handler(Looper.getMainLooper())

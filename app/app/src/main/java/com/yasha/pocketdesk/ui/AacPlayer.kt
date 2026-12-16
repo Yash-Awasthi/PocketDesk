@@ -11,9 +11,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Plays the PC's sound: AAC-LC in ADTS frames (the daemon's kind-3 packets) decoded to PCM and
- * written to an AudioTrack. The decoder is configured from the first frame's ADTS header, so it
- * matches whatever rate and channel count the PC mixed at. One is created per desktop session.
+ * Plays the PC's sound: AAC-LC in ADTS frames (the daemon's kind-3 packets) decoded to PCM and written to
+ * an AudioTrack.
  */
 class AacPlayer {
     private val queue = LinkedBlockingQueue<ByteArray>(120)

@@ -50,9 +50,8 @@ const POINTER_MOUSE = -1n;
 const pushed = new Map(); // serial -> the push of the jar (one per run, shared by every session)
 
 /**
- * A copy of the jar for one run: scrcpy-server deletes the jar it starts from, and a second
- * app_process on a jar another one is running aborts. The pushed original is never run; pushed
- * again when it went missing (a reboot clears /data/local/tmp).
+ * A copy of the jar for one run: scrcpy-server deletes the jar it starts from, and a second app_process on
+ * a jar another one is running aborts.
  */
 async function prepare(adb, serial, tag) {
   const jar = `/data/local/tmp/pocketdesk-scrcpy-${tag}.jar`;
@@ -95,10 +94,7 @@ class Session extends EventEmitter {
     this.jar = await prepare(adb, serial, this.scid);
     this.port = await adb.forward(serial, `scrcpy_${this.scid}`);
     // Only what differs from the server's defaults (video, audio, control, cleanup, power_on,
-    // send_dummy_byte, clipboard_autosync and vd_destroy_content on; h264; audio from the output):
-    // some Samsung phones (Galaxy A05, Android 15) abort in the video encoder's setup when the
-    // process's command line passes 256 bytes ("stack corruption detected" in
-    // CCodec::customConfigVideoEncoder), so it has to stay short.
+    // send_dummy_byte, clipboard_autosync and vd_destroy_content on; h264; audio from the output): some...
     const args = [`scid=${this.scid}`, "tunnel_forward=true"];
     if (!opts.video) args.push("video=false");
     if (!opts.audio) args.push("audio=false");

@@ -83,9 +83,8 @@ data class CellMetrics(val fontPx: Int, val widthPx: Int, val heightPx: Int) {
 }
 
 /**
- * The terminal's font size: three bounded steps, remembered between sessions, and never smaller
- * than [MIN_PX]. The cell is derived here and sent to the page, so the grid follows the font and
- * not only the glyphs.
+ * The terminal's font size: three bounded steps, remembered between sessions, and never smaller than
+ * [MIN_PX].
  */
 object TerminalFont {
     const val MIN_PX = 12
@@ -124,10 +123,7 @@ object TerminalFont {
     }
 }
 
-/**
- * Extra keys for one thumb: Ctrl and Alt arm the next character, the rest send their own bytes.
- * [ROW] is the order the user sees, most used first.
- */
+/** Extra keys for one thumb: Ctrl and Alt arm the next character, the rest send their own bytes. */
 enum class ExtraKey(val label: String) {
     CTRL("Ctrl"),
     ALT("Alt"),
@@ -158,10 +154,7 @@ enum class ExtraKey(val label: String) {
     }
 }
 
-/**
- * Ctrl and Alt stay armed for exactly one key and then fall back to plain typing. Typed characters
- * and the key row both go through [apply], so the wire sees the same control byte either way.
- */
+/** Ctrl and Alt stay armed for exactly one key and then fall back to plain typing. */
 class ModifierArmer {
     var ctrl by mutableStateOf(false)
         private set
@@ -181,10 +174,7 @@ class ModifierArmer {
         alt = false
     }
 
-    /**
-     * Applies the armed modifiers to the first character and disarms. Control keys and arrows pass
-     * through untouched: Alt+arrow is not ESC ESC[ and xterm supplies its own encoding for those.
-     */
+    /** Applies the armed modifiers to the first character and disarms. */
     fun apply(text: String): String {
         if (text.isEmpty() || (!ctrl && !alt)) return text
         val wasCtrl = ctrl
@@ -218,10 +208,7 @@ fun interface ClipboardSink {
     fun copy(text: String)
 }
 
-/**
- * Copies the terminal's own selection and leaves it in place. The selection is only ever read, so
- * the confirmation cannot clear what the user selected while it shows.
- */
+/** Copies the terminal's own selection and leaves it in place. */
 fun copySelection(selection: () -> String, clipboard: ClipboardSink, confirmed: () -> Unit): Boolean {
     val text = selection()
     if (text.isEmpty()) return false
@@ -299,8 +286,8 @@ fun TerminalKeyRow(
 }
 
 /**
- * The key row when it sits beside the terminal: the same 48 dp targets, wrapped [perRow] to a line
- * so the column uses the width it is given instead of scrolling under the text.
+ * The key row when it sits beside the terminal: the same 48 dp targets, wrapped [perRow] to a line so the
+ * column uses the width it is given instead of scrolling under the text.
  */
 @Composable
 fun TerminalKeyPanel(
@@ -344,11 +331,7 @@ private fun KeyButton(key: ExtraKey, armed: Boolean, enabled: Boolean, onKey: (E
     ) { Text(key.label) }
 }
 
-/**
- * Everything above the terminal: session, font size, copy and kill, then the extra key row. The
- * row is the last child, so it sits against the IME. With [keysBeside] the keys are drawn beside
- * the terminal instead, so the chrome only draws the header.
- */
+/** Everything above the terminal: session, font size, copy and kill, then the extra key row. */
 @Composable
 fun TerminalChrome(
     sessionId: String,
@@ -394,10 +377,7 @@ fun TerminalChrome(
     }
 }
 
-/**
- * The terminal's arrangement for [layout]: one column, or the key column beside the terminal on a
- * tablet. The frame is only as wide as the region the layout allows, so a hinge is left empty.
- */
+/** The terminal's arrangement for [layout]: one column, or the key column beside the terminal on a tablet. */
 @Composable
 fun TerminalFrame(
     layout: TerminalLayout,
@@ -431,8 +411,8 @@ fun TerminalFrame(
 }
 
 /**
- * The terminal's own drawing at [fontPx], for review: the same declared cell the page uses, so a
- * golden shows whether the size change reached the grid or only the text.
+ * The terminal's own drawing at [fontPx], for review: the same declared cell the page uses, so a golden
+ * shows whether the size change reached the grid or only the text.
  */
 @Composable
 fun TerminalFontPreview(fontPx: Int, modifier: Modifier = Modifier) {
@@ -463,11 +443,7 @@ fun TerminalFontPreview(fontPx: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The terminal: one column on a phone, and from [TerminalTwoPaneMinWidth] the key column beside the
- * text. The width comes from this composition's own constraints, because nothing above it knows
- * the window size; [foldAt] is a hinge a caller has measured, and is null until one does.
- */
+/** The terminal: one column on a phone, and from [TerminalTwoPaneMinWidth] the key column beside the text. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun TerminalScreen(ws: WsClient, sessionId: String, onClose: () -> Unit, foldAt: Dp? = null) {

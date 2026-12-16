@@ -593,10 +593,8 @@ export default function phoneAdbHandlers(ctx) {
     await sh(`pm grant ${APP} android.permission.WRITE_SECURE_SETTINGS`);
   }
 
-  // Wireless debugging moves to a new port when the phone sleeps or changes network, and some
-  // phones switch it off. While a PC page is open or the phone app is linked, the phone is looked
-  // for again; the app is asked to switch it back on. Each reconnect also keeps Android from
-  // forgetting this PC's pairing, which it does after 7 days unused.
+  // Wireless debugging moves to a new port when the phone sleeps or changes network, and some phones
+  // switch it off.
   let lastSerial = null;
   let askedOn = 0;
   const phoneApps = () => [...clients()].filter((w) => w._authed && w._android && w.readyState === 1);
@@ -959,8 +957,8 @@ export default function phoneAdbHandlers(ctx) {
       }
     },
     /**
-     * The phone's shared storage over phone control, shaped like phone_fs so the Files page uses
-     * either: list, read (chunks), write (chunks, append), mkdir, delete, rename.
+     * The phone's shared storage over phone control, shaped like phone_fs so the Files page uses either:
+     * list, read (chunks), write (chunks, append), mkdir, delete, rename.
      */
     async adb_fs(ws, msg) {
       const reply = (o) => send(ws, { type: "phone_fs_result", rid: msg.rid, ...o });

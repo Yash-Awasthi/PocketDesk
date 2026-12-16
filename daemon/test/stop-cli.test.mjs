@@ -1,6 +1,5 @@
-// `pocketdesk stop` has to be a real stop: the daemon, the terminals it hosted and the helper
-// processes it left in the data folder all go, and nothing comes back on its own. The lockdown
-// oracle (a native client that kills PocketDesk) depends on exactly this.
+// `pocketdesk stop` has to be a real stop: the daemon, the terminals it hosted and the helper processes it
+// left in the data folder all go, and nothing comes back on its own.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

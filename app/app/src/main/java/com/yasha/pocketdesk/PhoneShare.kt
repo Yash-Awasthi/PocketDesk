@@ -15,10 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.JsonPrimitive
 
-/**
- * The PC views and controls this phone. The owner consents every time through Android's own
- * screen-capture prompt; [ShareService] streams the screen, [ControlService] carries the PC's input.
- */
+/** The PC views and controls this phone. */
 object PhoneShare {
     /** True while the screen is going to the PC; the Desktop screen shows the swap-back panel then. */
     var sharing by mutableStateOf(false)

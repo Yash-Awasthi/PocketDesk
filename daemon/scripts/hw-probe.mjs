@@ -1,14 +1,4 @@
-/**
- * Real-hardware probe for the SSH, SFTP and VNC transports. The automated
- * suite only ever meets loopback and fakes; this drives the same daemon
- * modules against a machine you actually own.
- *
- *   node scripts/hw-probe.mjs --host 192.168.1.20 --user dev --key ~/.ssh/id_ed25519
- *   node scripts/hw-probe.mjs --host 192.168.1.20 --user dev --password secret
- *   node scripts/hw-probe.mjs --vnc-host 192.168.1.30 --vnc-password secret
- *
- * SSH and VNC halves are independent: give either, or both.
- */
+/** Real-hardware probe for the SSH, SFTP and VNC transports. */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";

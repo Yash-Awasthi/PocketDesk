@@ -1,7 +1,4 @@
-/**
- * Slash Commands — Handle /commands in chat messages.
- * Inspired by claude-remote-terminal's slash commands.
- */
+/** Slash Commands — Handle /commands in chat messages. */
 import * as sessions from "./sessions.js";
 import * as chat from "./chat.js";
 import * as registry from "./registry.js";

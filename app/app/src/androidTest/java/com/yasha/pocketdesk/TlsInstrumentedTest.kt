@@ -12,14 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Certificate pinning, exercised with a real TLS handshake on the device.
- *
- * The PC serves a self-signed certificate and the phone trusts exactly one SHA-256
- * fingerprint of it (`Tls.pinnedClient`). If that pinning is wrong in either direction the
- * app either talks to something it should not, or refuses the PC it was just paired with —
- * so both the accept and the refuse path are checked here, not in a JVM stub.
- */
+/** Certificate pinning, exercised with a real TLS handshake on the device. */
 @RunWith(AndroidJUnit4::class)
 class TlsInstrumentedTest {
 

@@ -22,9 +22,8 @@ PD.h = (tag, props = {}, ...kids) => {
   return el;
 };
 
-// ── list state: loading, empty, error, and one retry that survives a re-render ──
-// The click listener is on the container, never on the note or the button: a state paint replaces
-// those children, and a listener attached to a replaced node dies with it.
+// ── list state: loading, empty, error, and one retry that survives a re-render ── The click listener is
+// on the container, never on the note or the button: a state paint replaces those children, and a...
 const STATE = { loading: "Loading…", error: "Could not load this." };
 const boxes = new WeakMap();
 PD.up = () => PD.connState === "up";
@@ -193,8 +192,7 @@ PD.connect = () => {
 
 PD.start = () => {
   // This PC's own page carries its token and pairing codes (server.js adds them only to loopback
-  // responses), so opening PocketDesk on the PC is already signed in; phones on the LAN get the
-  // plain page. Read before buildNav, which renders the pages that use them.
+  // responses), so opening PocketDesk on the PC is already signed in; phones on the LAN get the plain...
   const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content || "";
   PD.protocolVersion = Number(meta("pd-protocol")) || null;
   PD.localToken = meta("pd-token");

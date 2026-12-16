@@ -9,11 +9,7 @@ export function tlsEnabled(tls) {
   return Boolean(tls?.enabled && fs.existsSync(tls.cert) && fs.existsSync(tls.key));
 }
 
-/**
- * No page here may be framed or content-sniffed; the pair page also carries a secret.
- * /access changes local settings, so it alone may POST; everything else is read-only GET.
- * Returns false when the 405 was already sent.
- */
+/** No page here may be framed or content-sniffed; the pair page also carries a secret. */
 export function guardRequest(req, res) {
   res.setHeader("x-frame-options", "DENY");
   res.setHeader("content-security-policy", "frame-ancestors 'none'");
@@ -26,10 +22,7 @@ export function guardRequest(req, res) {
   return true;
 }
 
-/**
- * This machine's own browser: a loopback peer and a loopback Host. DNS rebinding delivers a web
- * page's requests from 127.0.0.1 under its own name, so the Host header must match too.
- */
+/** This machine's own browser: a loopback peer and a loopback Host. */
 export function isLoopback(req) {
   const socket = /** @type {any} */ (req.socket);
   // Windows dual-stack sockets present IPv4 clients as ::ffff:127.0.0.1.
@@ -42,8 +35,8 @@ export function isLoopback(req) {
 }
 
 /**
- * The three listeners the daemon answers on: the phone port, the PC browser's plain-HTTP port and
- * the USB port. Without TLS the main port binds to loopback, so plaintext never reaches the LAN.
+ * The three listeners the daemon answers on: the phone port, the PC browser's plain-HTTP port and the USB
+ * port.
  */
 export function createTransport({ tls, tlsOn, port, handler, onUpgrade }) {
   const secure = tlsOn ? { cert: fs.readFileSync(tls.cert), key: fs.readFileSync(tls.key) } : null;

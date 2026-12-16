@@ -1,9 +1,4 @@
-/**
- * Metrics plugin — collects session metrics.
- *
- * Tracks: message count, session uptime, connection count,
- * chat messages, file operations. Exposes /metrics endpoint.
- */
+/** Metrics plugin — collects session metrics. */
 export default {
   name: "metrics",
   version: "1.0.0",
@@ -59,9 +54,7 @@ export default {
     if (start) this._sessionStarts.delete(session.id);
   },
 
-  /**
-   * Get current metrics snapshot. Call from server.js or HTTP endpoint.
-   */
+  /** Get current metrics snapshot. */
   getMetrics() {
     const uptimeMs = Date.now() - this._startTime;
     return {

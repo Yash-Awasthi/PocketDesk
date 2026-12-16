@@ -41,9 +41,7 @@ export const sessionEvents = new EventEmitter();
 sessionEvents.setMaxListeners(50);
 
 // ── Periodic dead-session reaper ───────────────────────────────────────────
-// Sessions whose PTY has exited (exitCode !== null) are retained briefly for
-// scrollback replay, but accumulate forever without reaping. This timer
-// removes dead sessions after 5 minutes, freeing memory and the session map.
+// Sessions whose PTY has exited (exitCode !== null) are retained briefly for scrollback replay, but...
 let _reapTimer = null;
 function startReaper() {
   if (_reapTimer) return;
@@ -186,9 +184,8 @@ function spawnPty(s, broadcast) {
 }
 
 /**
- * Why [id] can or cannot be resumed: "unknown" (no such session), "live" (its PTY is still
- * running), "expired" (past the queue window) or "ready". The ws handler answers with this
- * before calling resume(), so the phone gets the reason instead of a bare false.
+ * Why [id] can or cannot be resumed: "unknown" (no such session), "live" (its PTY is still running),
+ * "expired" (past the queue window) or "ready".
  */
 export function resumeState(id) {
   const s = sessions.get(id);
@@ -199,11 +196,8 @@ export function resumeState(id) {
 }
 
 /**
- * Puts a recently exited session's command back on a fresh PTY under the same id, then
- * delivers the inputs queued while it was down. The only caller is the explicit
- * `session_resume` ws message: a write never respawns, because phone text would become the
- * first command of a fresh shell. [viewer] is the client that asked, so it sees the new
- * shell's output without a second attach round trip.
+ * Puts a recently exited session's command back on a fresh PTY under the same id, then delivers the inputs
+ * queued while it was down.
  */
 export function resume(id, broadcast = () => {}, viewer = null) {
   const s = sessions.get(id);
@@ -237,9 +231,8 @@ export function attach(id, ws, { since } = {}) {
   if (!s || s.exitCode !== null) return false;
   s.subs.add(ws);
   ws._subs.add(id);
-  // Missed-output backfill (cc-pocket/gotty reconnect pattern): if the client
-  // says "I have everything up to seq N" and the ring still covers N, send only
-  // the chunks after N instead of a full scrollback replay.
+  // Missed-output backfill (cc-pocket/gotty reconnect pattern): if the client says "I have everything up
+  // to seq N" and the ring still covers N, send only the chunks after N instead of a full scrollback...
   const oldest = s.chunks.length ? s.chunks[0].seq : s.seq + 1;
   if (Number.isFinite(since) && since >= 0 && since >= oldest - 1 && since <= s.seq) {
     for (const c of s.chunks) {
@@ -341,10 +334,7 @@ export function countLive() {
   return n;
 }
 
-/**
- * Kill ALL live PTY sessions. Used by the graceful-shutdown handler so no
- * orphaned child processes survive the daemon's exit. Returns the count killed.
- */
+/** Kill ALL live PTY sessions. */
 export function killAll() {
   let killed = 0;
   for (const s of sessions.values()) {
@@ -371,9 +361,7 @@ export function killAll() {
   return killed;
 }
 
-/**
- * Get all live session IDs (for shutdown logging).
- */
+/** Get all live session IDs (for shutdown logging). */
 export function liveIds() {
   return [...sessions.values()].filter((s) => s.exitCode === null).map((s) => s.id);
 }

@@ -5,9 +5,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * The re-lock rule behind `AppLock`, checked without a phone: the 30-second grace window is
- * the only thing standing between "I glanced at a notification" and "scan my face again", so
- * both sides of the boundary are asserted rather than just the constant.
+ * The re-lock rule behind `AppLock`, checked without a phone: the 30-second grace window is the only thing
+ * standing between "I glanced at a notification" and "scan my face again", so both sides of the...
  */
 class AppLockWindowTest {
 

@@ -119,10 +119,7 @@ internal class QuickActionsStore(private val prefs: SharedPreferences) {
     companion object { const val KEY = "quick_actions" }
 }
 
-/**
- * The editable grid of shortcuts on one saved PC's card. Tapping one links to that PC and asks the
- * host screen to open the action's surface; Edit moves and hides them, saved as each change is made.
- */
+/** The editable grid of shortcuts on one saved PC's card. */
 @Composable
 internal fun QuickActionsGrid(
     entry: ServerEntry,

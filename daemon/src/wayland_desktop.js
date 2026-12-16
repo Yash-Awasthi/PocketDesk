@@ -1,8 +1,6 @@
 /**
- * Linux Wayland desktop backend for wlroots compositors (Sway, Hyprland, river...): video from wf-recorder,
- * the pointer moved through the compositor (swaymsg, hyprctl; ydotool elsewhere), buttons through swaymsg
- * or ydotool (its ydotoold must run), keys and text through wtype, monitors from wlr-randr. GNOME and KDE allow screen capture only through the portal and report unsupported here.
- * The argument builders are unit-tested; the tools themselves need a live session.
+ * Linux Wayland desktop backend for wlroots compositors (Sway, Hyprland, river...): video from
+ * wf-recorder, the pointer moved through the compositor (swaymsg, hyprctl; ydotool elsewhere), buttons...
  */
 import fs from "node:fs";
 import path from "node:path";

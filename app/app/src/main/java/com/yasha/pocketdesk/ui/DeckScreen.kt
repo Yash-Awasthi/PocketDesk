@@ -68,10 +68,7 @@ internal fun deckKey(name: String): Int? {
     }
 }
 
-/**
- * Stream Deck-style buttons for the PC: media keys, shortcuts and power, plus buttons of your own.
- * Each one acts at once, without opening the desktop view. Long-press one of yours to remove it.
- */
+/** Stream Deck-style buttons for the PC: media keys, shortcuts and power, plus buttons of your own. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DeckScreen(ws: WsClient, onClose: () -> Unit) {

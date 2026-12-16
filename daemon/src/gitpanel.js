@@ -1,11 +1,4 @@
-/**
- * Git Panel — inspect and edit repos on the PC from the phone.
- *
- * Absorbed from ccpocket/vibego/orca/1code (phone-side git status/diff/log/branch).
- * Read ops: status, diff, log, branches. Gated mutations: stage, unstage, commit,
- * branch create — the phone must approve each one before it touches the repo.
- * No push, fetch, pull, remote or any other network operation lives here.
- */
+/** Git Panel — inspect and edit repos on the PC from the phone. */
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -53,15 +46,7 @@ function gitCode(cwd, args) {
   });
 }
 
-/**
- * Resolve requested paths against the repo root, refusing anything that leaves it.
- * Shared with the handlers so they can reject a bad path before proposing it.
- *
- * Both sides go through realpath first: git reports the long form of a Windows 8.3
- * path and the resolved form of a symlinked tmp dir on macOS, while the caller
- * passes whatever the phone was given, and a textual comparison then reads an
- * inside file as outside.
- */
+/** Resolve requested paths against the repo root, refusing anything that leaves it. */
 export async function resolveRepoPaths(cwd, paths) {
   const list = (Array.isArray(paths) ? paths : [paths])
     .map((p) => String(p ?? ""))

@@ -24,8 +24,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * The session-end notification on the JVM: three actions, a reply that travels the terminal
- * composer's send path, and a dismiss that cancels the note and clears the session's unread flag.
+ * The session-end notification on the JVM: three actions, a reply that travels the terminal composer's
+ * send path, and a dismiss that cancels the note and clears the session's unread flag.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])

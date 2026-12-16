@@ -12,10 +12,8 @@ const consoleCs = fs.readFileSync(
 );
 const launcherCs = fs.readFileSync(path.join(REPO, "daemon", "scripts", "PocketDeskLauncher.cs"), "utf8");
 
-// A param block constrains its variables to the declared type, and PowerShell names are
-// case-insensitive: `[switch]$Protected` plus a later `$protected = "C:\..."` makes the switch
-// receive a string and the script dies. Both installers write the Program Files path once, so the
-// guard has to stay ahead of that line.
+// A param block constrains its variables to the declared type, and PowerShell names are case-insensitive:
+// `[switch]$Protected` plus a later `$protected = "C:\..."` makes the switch receive a string and the...
 const shadowed = (src) =>
   [...src.matchAll(/\[switch\]\$(\w+)/gi)]
     .map((m) => m[1])

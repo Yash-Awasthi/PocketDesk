@@ -7,14 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * What a phone does with a QR that is not a usable pairing link.
- *
- * The scanner cannot be driven from a test, but its decision can: it calls `Pairing.parse` and
- * shows [Pairing.REJECTED] when the result is empty. A plain `ws://` link with no iroh ticket is
- * the case that matters — the daemon behind it has no TLS, so dialling it would send the master
- * token over the LAN in the clear. It must be refused, and the user must be told why.
- */
+/** What a phone does with a QR that is not a usable pairing link. */
 @RunWith(AndroidJUnit4::class)
 class PairRejectInstrumentedTest {
 

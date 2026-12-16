@@ -301,9 +301,7 @@ class WsClient(
     private var lanFailedOn: String? = null
     private var retryJob: kotlinx.coroutines.Job? = null
 
-    /** Keepalive over iroh (the ws path has OkHttp's own pingInterval). Idle NAT/relay state
-     *  is detected as dead and the link is redialled, so a phone miles away does not stay
-     *  half-connected forever. */
+    /** Keepalive over iroh (the ws path has OkHttp's own pingInterval). */
     private val KEEPALIVE_INTERVAL_MS = 20_000L
     private val KEEPALIVE_TIMEOUT_MS = 10_000L
     @Volatile private var _pongAt = System.currentTimeMillis()
@@ -354,10 +352,7 @@ class WsClient(
         open(first)
     }
 
-    /**
-     * The phone changed networks: every live or pending link is redialled on the new one.
-     * An iroh link goes too, since its endpoint cannot see the change and keeps dead sockets.
-     */
+    /** The phone changed networks: every live or pending link is redialled on the new one. */
     fun onNetworkChanged(net: NetInfo) {
         if (net == network) return
         network = net
@@ -1017,9 +1012,8 @@ class WsClient(
     }
 
     /**
-     * Parsed on the transport's thread, applied on the main one: the transfer table, session maps,
-     * UI callbacks and read-modify-write state below are main-thread only. [live] drops a message
-     * from a link that was replaced while it waited.
+     * Parsed on the transport's thread, applied on the main one: the transfer table, session maps, UI
+     * callbacks and read-modify-write state below are main-thread only.
      */
     @androidx.annotation.VisibleForTesting
     internal fun handle(text: String, live: () -> Boolean = { true }) {
@@ -1540,10 +1534,7 @@ class WsClient(
         }
     }
 
-    /**
-     * Exponential backoff + jitter reconnect loop. Goes straight to Reconnecting
-     * without passing Disconnected, which would stop the foreground service.
-     */
+    /** Exponential backoff + jitter reconnect loop. */
     private fun scheduleReconnect() {
         // Socket threads land here; on the main thread it cannot interleave with close() or connect().
         val gen = linkGen
@@ -1552,8 +1543,6 @@ class WsClient(
 
     private fun scheduleReconnectOnMain() {
         // A LAN url that failed here is skipped on this network from now on.
-        // When the fallback fails too, the PC is down rather than off this LAN: retries alternate again,
-        // or a PC that comes back would stay on the relay while the phone sits on its Wi-Fi.
         if (activeUrl != null && activeUrl == usbUrl()) usbUp = false
         else if (activeUrl != null && activeUrl == lanUrl) lanFailedOn = network.id ?: ""
         else if (activeUrl != null && activeUrl == fallbackUrl) lanFailedOn = null

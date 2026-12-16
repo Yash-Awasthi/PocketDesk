@@ -1,13 +1,4 @@
-/**
- * Run Scheduler — scheduled runs / auto-continue loops / cron from chat.
- *
- * Absorbed from codeman / codex-bee / claude-threads / kagora: schedule a
- * prompt (or command) to fire on an interval, after a delay, or N times.
- * Loops auto-continue an agent (send the same prompt each run) — the phone
- * schedules it and walks away.
- *
- * Persisted to POCKETDESK_DATA/schedules.json so runs survive restarts.
- */
+/** Run Scheduler — scheduled runs / auto-continue loops / cron from chat. */
 
 import fs from "node:fs";
 import os from "node:os";
@@ -92,11 +83,7 @@ function sweep() {
   }
 }
 
-/**
- * kind: "interval" (every intervalMs), "once" (after delayMs), "count"
- * (intervalMs, maxRuns times). schedule: { chatId, text, kind, intervalMs,
- * delayMs, maxRuns }.
- */
+/** kind: "interval" (every intervalMs), "once" (after delayMs), "count" (intervalMs, maxRuns times). */
 export function schedule({ chatId, text, kind = "interval", intervalMs, delayMs, maxRuns = 0 }) {
   const k = ["interval", "once", "count"].includes(kind) ? kind : "interval";
   const now = Date.now();

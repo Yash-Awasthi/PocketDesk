@@ -13,15 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * The foreground service that keeps a link alive with the screen off.
- *
- * Only what a phone can actually show is asserted: the notification channel it creates, the
- * notification it puts up and takes down, and the Disconnect action's two side effects (the
- * link is closed and the saved PC is forgotten so the app does not reconnect on its own).
- * A service that silently fails to reach the foreground is killed by Android, which is exactly
- * the bug these cases exist to catch.
- */
+/** The foreground service that keeps a link alive with the screen off. */
 @RunWith(AndroidJUnit4::class)
 class LinkServiceInstrumentedTest {
 

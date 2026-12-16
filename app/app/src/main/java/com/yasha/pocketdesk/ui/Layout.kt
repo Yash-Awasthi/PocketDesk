@@ -36,12 +36,7 @@ enum class SessionPanes {
     Confined,
 }
 
-/**
- * The geometry of a sessions screen [width] dp wide.
- *
- * [boundary] is the x of the vertical divider, or null when there is none. When a [foldAt] hinge
- * is present the divider sits on the hinge, so no row is ever drawn across the fold.
- */
+/** The geometry of a sessions screen [width] dp wide. */
 data class SessionLayout(
     val panes: SessionPanes,
     val start: Dp,
@@ -91,14 +86,7 @@ enum class TerminalPanes {
     Confined,
 }
 
-/**
- * The geometry of a terminal screen [width] dp wide.
- *
- * [start] and [width] are the region the screen draws in; a hinge that leaves a sliver moves the
- * start and shrinks the region so nothing is drawn across the fold. [keysWidth] is 0 when the keys
- * sit under the terminal. [boundary] is the x of the vertical divider, or null when there is none;
- * with a hinge it sits on the fold.
- */
+/** The geometry of a terminal screen [width] dp wide. */
 data class TerminalLayout(
     val panes: TerminalPanes,
     val start: Dp,
@@ -115,10 +103,7 @@ data class TerminalLayout(
 /** How many 48 dp keys fit on one line of a [keysWidth] column, never fewer than one. */
 fun keysPerRow(keysWidth: Dp): Int = (keysWidth / 56.dp).toInt().coerceAtLeast(1)
 
-/**
- * The terminal at [width] dp, or across a [foldAt] hinge. The compact column keeps the key row
- * under the text; a tablet puts the keys beside it; a hinge is never drawn across.
- */
+/** The terminal at [width] dp, or across a [foldAt] hinge. */
 fun terminalLayout(width: Dp, foldAt: Dp? = null): TerminalLayout {
     if (foldAt == null) {
         if (widthClass(width) == WidthClass.Compact || width < TerminalTwoPaneMinWidth) {
@@ -167,12 +152,7 @@ enum class DesktopPanes {
     Confined,
 }
 
-/**
- * The geometry of a desktop viewer [width] dp wide.
- *
- * [railWidth] is 0 when the controls sit under the picture. With a hinge the divider sits on the
- * fold, so the rail and the picture never straddle it.
- */
+/** The geometry of a desktop viewer [width] dp wide. */
 data class DesktopLayout(
     val panes: DesktopPanes,
     val start: Dp,

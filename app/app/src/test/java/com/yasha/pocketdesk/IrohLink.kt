@@ -3,22 +3,7 @@ package com.yasha.pocketdesk
 import android.content.Context
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * The JVM actual of the iroh link layer.
- *
- * `IrohLink.kt` in `src/main` is the device actual: it imports `computer.iroh` and loads
- * `libiroh_ffi.so`. Robolectric cannot load that library, and every screen reaches the link
- * layer through `WsClient` -> `IrohLink` (the app's own `RhApp.onCreate` calls
- * `IrohLink.Node.init` too), so a host-side run died on `UnsatisfiedLinkError: no iroh_ffi`.
- *
- * This file is the same fully-qualified name in the test source set, so the unit-test class
- * path puts it in front of the real one and both call sites resolve here instead. It keeps the
- * exact public surface `WsClient` and `RhApp` use, and does nothing: a test run has no PC to
- * dial, and a screen captured before a connection must draw the disconnected state anyway.
- *
- * Android has one target, so `expect`/`actual` cannot express this directly; the two source
- * sets are the two actuals. Keep the surface in step with `src/main/.../IrohLink.kt`.
- */
+/** The JVM actual of the iroh link layer. */
 class IrohLink(
     private val ticket: String,
     private val onText: (String) -> Unit,

@@ -1,8 +1,5 @@
 // The regression oracle for "be closeable": a native lockdown / remote-management client enumerates
-// PocketDesk, kills every process it owns with ordinary unelevated rights, and requires that nothing
-// is left and nothing comes back. An elevated task beats an unelevated kill outright, and a task that
-// restarts a failed run puts a killed daemon back within a minute, so this also pins the autostart
-// policy: unelevated, and restarted on failure only, never on an explicit stop.
+// PocketDesk, kills every process it owns with ordinary unelevated rights, and requires that nothing is...
 import fs from "node:fs";
 import os from "node:os";
 import net from "node:net";
@@ -94,9 +91,8 @@ try {
   check("the daemon is running with a helper beside it", alive(d.pid) && alive(helper.pid));
   check("the client can see the daemon", pocketdeskProcesses().includes(d.pid));
 
-  // 1. Enumerate and kill, unelevated — the whole client story.
-  // One kill per pid: the daemon is listed once per listener, and a second taskkill on a dead pid
-  // can hit a reused one (it took down unrelated test files in CI).
+  // 1. Enumerate and kill, unelevated — the whole client story. One kill per pid: the daemon is listed
+  // once per listener, and a second taskkill on a dead pid can hit a reused one (it took down unrelated...
   const found = [...new Set(pocketdeskProcesses())];
   for (const pid of found) treeKill(pid);
   // Wait for the processes to actually go, instead of sleeping a fixed 1.5 s: on a loaded

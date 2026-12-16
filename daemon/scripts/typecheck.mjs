@@ -1,10 +1,4 @@
-// Type-checks daemon/src as plain JavaScript with JSDoc, via tsc --checkJs --noEmit. No
-// --experimental-strip-types, no .ts files: Node runs the sources untouched.
-//
-// Files that are not clean yet are listed in typecheck-allowlist.json. The gate fails on any
-// error in a file that is not listed, and also fails when a listed file has become clean (its
-// entry is stale) or no longer exists, so the list can only shrink. The cap in that file must
-// equal the number of entries, so adding one is a visible, deliberate edit.
+// Type-checks daemon/src as plain JavaScript with JSDoc, via tsc --checkJs --noEmit.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

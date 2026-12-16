@@ -1,9 +1,4 @@
-/**
- * Host Stats — live machine stats for dashboard host cards.
- *
- * Absorbed from webmux/vmux/multimux (per-box CPU/RAM/disk cards).
- * Uses only node:os — no shell-outs, works on Windows/Linux/Mac.
- */
+/** Host Stats — live machine stats for dashboard host cards. */
 
 import os from "node:os";
 

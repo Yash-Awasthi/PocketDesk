@@ -1,7 +1,4 @@
-// The DXGI snapshot route used to pass `-f ddagrab -i desktop`. ddagrab is a
-// filter, so ffmpeg answered "Unknown input format" and the route reported
-// failure every time it was tried; nothing caught it because no test looked at
-// the argv. These assertions pin the shape that was measured working.
+// The DXGI snapshot route used to pass `-f ddagrab -i desktop`.
 import assert from "node:assert/strict";
 import test from "node:test";
 

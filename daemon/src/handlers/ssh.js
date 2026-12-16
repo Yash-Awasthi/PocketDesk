@@ -1,7 +1,6 @@
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
-// A ws client can ask the SSH listeners to bind elsewhere; only loopback is honored; anything
-// else (0.0.0.0, a LAN IP) would turn an already-authed phone session into a standing backdoor
-// reachable from off the PC, so it is silently dropped back to the server's own default.
+// A ws client can ask the SSH listeners to bind elsewhere; only loopback is honored; anything else
+// (0.0.0.0, a LAN IP) would turn an already-authed phone session into a standing backdoor reachable...
 function safeHost(h) {
   return typeof h === "string" && LOOPBACK_HOSTS.has(h) ? h : undefined;
 }

@@ -25,8 +25,7 @@ jobs:
           cache: npm
           cache-dependency-path: daemon/package-lock.json
       - run: npm ci
-      # Shipped dependencies only: the dev-only advisories and why they are deferred are
-      # recorded in docs/dependency-log.md, and their only fix today is a breaking c8 downgrade.
+      # Shipped dependencies only: dev-only advisories are deferred (their only fix is a breaking c8 downgrade).
       - name: Audit the shipped daemon
         run: npm audit --omit=dev --audit-level=moderate
 

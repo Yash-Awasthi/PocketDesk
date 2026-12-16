@@ -1,11 +1,7 @@
 import crypto from "node:crypto";
 import { saveConfig } from "./config.js";
 
-/**
- * Per-connection password and the control gate. The password is checked by the daemon on every
- * hello, so a leaked token or pairing QR alone cannot open a session — the phone must also prove
- * the password. The control gate forces every viewer to view-only when the PC owner turns it off.
- */
+/** Per-connection password and the control gate. */
 export function createAccess(cfg) {
   function hashPassword(plain) {
     const salt = crypto.randomBytes(16);

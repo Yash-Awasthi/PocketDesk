@@ -14,9 +14,8 @@ export const parseRate = (s) =>
 export const clampQuality = (q) => Math.min(95, Math.max(10, Number(q) || 60));
 
 /**
- * Resolve ffmpeg: FFMPEG_PATH (set at startup from the copy the installer bundles), then any
- * ffmpeg package this user installed with WinGet, then PATH. Nothing is tied to one user name or
- * one package id, so the same code works on another PC.
+ * Resolve ffmpeg: FFMPEG_PATH (set at startup from the copy the installer bundles), then any ffmpeg
+ * package this user installed with WinGet, then PATH.
  */
 export function ffmpegPath() {
   if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
@@ -41,13 +40,7 @@ export function ffmpegPath() {
   return "ffmpeg";
 }
 
-/** Capture a single frame via ffmpeg + DXGI Desktop Duplication (ddagrab).
- *  Captures exclusive fullscreen game surfaces that GDI CopyFromScreen cannot see.
- *  Returns { ok, b64, width, height } or { ok: false, error }.
- *
- *  ddagrab is a filter, not an input device: `-f ddagrab -i desktop` is rejected
- *  with "Unknown input format", so the frame never existed and this route always
- *  reported failure. The filter form below is the one the streaming path uses. */
+/** Capture a single frame via ffmpeg + DXGI Desktop Duplication (ddagrab). */
 /** The ffmpeg argv for one DXGI snapshot frame. Exported so the shape can be
  *  asserted without launching ffmpeg; the form is easy to get wrong and was. */
 export function dxgiArgs(quality = 60, output = 0) {

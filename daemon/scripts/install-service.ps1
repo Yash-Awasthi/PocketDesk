@@ -11,11 +11,10 @@ param(
     [string]$InstallDir = (Join-Path $env:USERPROFILE ".pocketdesk"),
     [switch]$NoStart,
     # Registers the SYSTEM console endpoint (secure desktop: lock screen, UAC, before login)
-    # alongside the per-user daemon. Must run elevated. See plan.md, Appendix D.
+    # alongside the per-user daemon. Must run elevated.
     [switch]$Console,
     # Advanced, opt-in: copy PocketDesk into Program Files and run it elevated. An elevated daemon
     # cannot be stopped by ordinary programs, so the default install never asks for elevation.
-    # See CONTRIBUTING.md (No detection evasion, ever).
     [switch]$Protected,
     # Internal, elevated: copies the staged install into this admin-only folder, which the elevated daemon runs from.
     [string]$Protect = ""

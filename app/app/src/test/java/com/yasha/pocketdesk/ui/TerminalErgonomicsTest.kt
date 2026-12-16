@@ -30,12 +30,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Terminal ergonomics: a remembered bounded font size whose cell follows, selection copy that
- * leaves the selection in place, and one-handed extra keys with 48 dp targets.
- *
- * The goldens are the reviewable half: the same chrome and the same declared cell at the default
- * and the largest step, so a font change that only moved the text would show up as identical
- * images with a different label.
+ * Terminal ergonomics: a remembered bounded font size whose cell follows, selection copy that leaves the
+ * selection in place, and one-handed extra keys with 48 dp targets.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

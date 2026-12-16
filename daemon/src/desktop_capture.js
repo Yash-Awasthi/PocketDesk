@@ -1,26 +1,6 @@
 /**
- * Desktop capture + input injection — the missing frame SOURCE for the
- * rd_/vnc_ bridges (the "AnyDesk-style" viewing/control the rd_ protocol
- * always promised but never had a real backend for).
- *
- * Windows-only, zero new npm deps. TWO persistent PowerShell helper processes
- * (JSON-line request/reply over stdin/stdout), deliberately split because
- * Windows AMSI blocks any single script combining SendInput P/Invoke WITH
- * screen capture (the remote-access-Trojan heuristic) — each helper alone is
- * allowed (verified by bisect on the target machine):
- *   • capture helper — System.Drawing CopyFromScreen over the FULL virtual
- *     screen (every monitor) → JPEG temp file → Node reads the file. Fully
- *     managed code, no P/Invoke.
- *   • input helper — SendInput P/Invoke: absolute mouse with virtual-screen
- *     normalization (multi-monitor), clicks, wheel, virtual-key taps with
- *     ctrl/alt/shift, Unicode text via scan codes.
- * Helpers are DPI-aware and stay warm, so a click costs microseconds instead
- * of a 1-2s process spawn. Scripts are written to .ps1 files in the config dir and
- * run with -ExecutionPolicy Bypass -File (deterministic quoting).
- *
- * Capture runs on a ~300ms loop ONLY while at least one rd client is
- * attached; zero clients → loop fully stops. Non-Windows degrades cleanly
- * ({ ok:false, reason:"unsupported_platform" }), like tmux on Windows.
+ * Desktop capture + input injection — the missing frame SOURCE for the rd_/vnc_ bridges (the
+ * "AnyDesk-style" viewing/control the rd_ protocol always promised but never had a real backend for).
  */
 
 export {

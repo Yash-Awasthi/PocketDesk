@@ -1,12 +1,10 @@
-// PocketDesk's decisions in the Windows Application log, under the source "PocketDesk": start, stop
-// and (from the policy work) refusals. A machine owner or an integrity client can then read what
-// happened without guessing at our file layout. Best effort by design — a machine that refuses the
-// write must not take the daemon down, and the failure is reported once, not on every event.
+// PocketDesk's decisions in the Windows Application log, under the source "PocketDesk": start, stop and
+// (from the policy work) refusals.
 import { execFile, execFileSync } from "node:child_process";
 
 const IS_WIN = process.platform === "win32";
 
-/** Event ids are part of the published contract for anyone reading the log (docs/SETUP-PC.md). */
+/** Event ids are part of the published contract for log readers. */
 export const EVENT_IDS = { start: 1000, stop: 1001, policy: 1002, refused: 1003 };
 
 let failed = false;
@@ -29,10 +27,7 @@ function note(error) {
   );
 }
 
-/**
- * Writes one event. Resolves true when it landed, false when this machine cannot take it.
- * `run` is injectable so the test can assert the call without touching the real log.
- */
+/** Writes one event. */
 export function logEvent(id, message, run = defaultRun) {
   if (!IS_WIN || failed) return Promise.resolve(false);
   return run(id, message);

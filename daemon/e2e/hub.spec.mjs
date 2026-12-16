@@ -161,9 +161,8 @@ function screenshotIds() {
   return [...ids].sort();
 }
 
-// The accessibility claim, bounded: these four rule tags, on every page the module entry registers,
-// in both themes. color-contrast is part of wcag2aa, so 4.5:1 for normal text and 3:1 for large is
-// enforced here rather than in a second hand-rolled calculation.
+// The accessibility claim, bounded: these four rule tags, on every page the module entry registers, in
+// both themes.
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 /** A full load per page: a goto that only changes the hash leaves the previous page on screen. */
@@ -191,9 +190,7 @@ test("every hub page passes axe WCAG 2 A/AA in both themes", async ({ page }) =>
   expect(findings, `axe ${AXE_TAGS.join(",")}:\n${findings.join("\n")}`).toEqual([]);
 });
 
-// 44 CSS px is 44 dp at 1x, the smallest target this browser can see. Checkbox and radio inputs are
-// skipped because their wrapping .check label is the target; inline text links (the "all" link in a
-// card heading) are named in plan.md instead of being given a 44 px box.
+// 44 CSS px is 44 dp at 1x, the smallest target this browser can see.
 test("every control is a 44 px target", async ({ page }) => {
   test.setTimeout(300_000);
   const small = [];

@@ -1,7 +1,4 @@
-/**
- * Plugin system tests.
- * Run with: node test/plugins.test.mjs
- */
+/** Plugin system tests. */
 import { strict as assert } from "node:assert";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

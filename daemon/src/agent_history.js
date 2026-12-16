@@ -1,16 +1,6 @@
 /**
- * Agent history: past conversations every coding agent on this PC saved to disk, listed per agent
- * and per app (CLI, VS Code, Cursor, ...) and read back as plain user/assistant turns.
- *
- *   claude       ~/.claude/projects/<project>/<session>.jsonl (CLI and the VS Code extension)
- *   codex        ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl (CLI and the VS Code extension)
- *   copilot      <editor>/User/workspaceStorage/<hash>/chatSessions/*.jsonl, a mutation log
- *   cline / roo  <editor>/User/globalStorage/<extension>/tasks/<id>/ui_messages.json
- *   cursor       Cursor/User/globalStorage/state.vscdb, composerData:* and bubbleId:* rows
- *   antigravity  ~/.gemini/antigravity/conversation_summaries.db
- *
- * Only titles and text reach the phone; file paths stay in `refs`. AH_HOME and AH_USERDATA
- * relocate the roots (tests).
+ * Agent history: past conversations every coding agent on this PC saved to disk, listed per agent and per
+ * app (CLI, VS Code, Cursor, ...) and read back as plain user/assistant turns.
  */
 import fs from "node:fs";
 import os from "node:os";

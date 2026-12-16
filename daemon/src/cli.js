@@ -1,6 +1,4 @@
-// pocketdesk list | new [--cwd DIR] [tool] | attach ID | send ID KEYS... | read ID | resize ID COLS ROWS | kill ID
-//            pair | record on|off | stop | policy [set KEY 0|1 | reset [KEY|all]]
-// Talks to the daemon on 127.0.0.1; the terminals are the same ones the phone and the browser watch.
+// pocketdesk list | new [--cwd DIR] [tool] | attach ID | send ID KEYS...
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -119,12 +117,7 @@ function powershell(script) {
   });
 }
 
-/**
- * Stops the daemon and proves it stayed stopped. The graceful exit kills terminals and chat sessions;
- * the capture helpers, ffmpeg and the webcam/ADB children are swept here, because they are separate
- * processes that a stop must not leave behind. Then the ports are watched for a few seconds: a task
- * that brings PocketDesk back would make "stopped" a lie, so it is reported as a failure.
- */
+/** Stops the daemon and proves it stayed stopped. */
 async function stop() {
   const ports = [...new Set([daemonPort, daemonPort + 10, port])];
   const was = await listening(daemonPort);

@@ -1,22 +1,4 @@
 // clippy - minimalistic keystroke recorder (native Windows, no runtime).
-//
-// A low-level keyboard hook rebuilds what is typed, with backspace, Enter and Tab applied.
-// Ctrl+C writes clippy_capture.json (overwritten: the latest snapshot with the foreground
-// window, the system clipboard and the typed buffer) and appends one line to
-// clippy_history.json (a session log: every capture is added, never dropped or rewritten).
-// That recovers text from apps whose Ctrl+C never reaches the Windows clipboard, such as a game
-// with its own clipboard. No paste is captured.
-//
-// Visible, named process and Scheduled Task, not hidden.
-//
-//   clippy                  run the recorder (what the task launches)
-//   clippy --dir <folder>   store capture/history there (default: %LOCALAPPDATA%\PocketDesk\clippy,
-//                           or the absolute path in clippy_dir.txt beside the exe)
-//   clippy --install        register the on-demand elevated task "Clippy" (one UAC prompt)
-//   clippy --uninstall      remove the task
-//   clippy --capture        write one snapshot now (same as pressing Ctrl+C)
-//   clippy --start | --stop | --open | --history | --clear
-// Keys while recording: Ctrl+Shift+Q stop, Ctrl+Shift+X clear the buffer, Ctrl+C capture.
 using System;
 using System.Text;
 using System.IO;
@@ -71,10 +53,7 @@ class Clippy
 
     static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
-    /**
-     * Replaces [path] in one step, so a reader never sees half a snapshot. File.Replace keeps the
-     * old file's identity (and works on NTFS); Copy covers a filesystem that refuses it.
-     */
+    /** Replaces [path] in one step, so a reader never sees half a snapshot. */
     static void WriteAtomic(string path, string body)
     {
         string tmp = path + ".tmp";
@@ -149,9 +128,7 @@ class Clippy
         return "";
     }
 
-    // Ctrl+C: the foreground window, the system clipboard and the typed buffer since the last
-    // capture. The buffer is what saves apps with a private clipboard. The capture file is
-    // replaced atomically; the history file only ever grows (one JSON object per line).
+    // Ctrl+C: the foreground window, the system clipboard and the typed buffer since the last capture.
     static void SaveCopy()
     {
         try

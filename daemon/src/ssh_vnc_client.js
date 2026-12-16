@@ -1,14 +1,4 @@
-/**
- * SSH + VNC + SFTP client profiles for PocketDesk.
- * Extracted from: haven-ssh-client (Free SSH, VNC & SFTP client for Android).
- *
- * Connections are real: SSH and SFTP run over ssh2, VNC performs the RFB
- * handshake and reads the server's framebuffer geometry. Host keys are
- * trust-on-first-use — a changed key aborts the connection rather than
- * prompting, since there is nobody at the daemon to answer the prompt.
- * Generated keys are written to `~/.pocketdesk/sshkeys` with owner-only
- * permissions; the private half never crosses the protocol.
- */
+/** SSH + VNC + SFTP client profiles for PocketDesk. */
 import { EventEmitter } from "node:events";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -293,8 +283,8 @@ export class MultiProtocolClient extends EventEmitter {
   // ─── VNC Operations ────────────────────────────────────────────────
 
   /**
-   * Real RFB connection: version handshake, optional VNC authentication,
-   * then ServerInit, which carries the framebuffer geometry and desktop name.
+   * Real RFB connection: version handshake, optional VNC authentication, then ServerInit, which carries
+   * the framebuffer geometry and desktop name.
    */
   async connectVNC(profileId, options = {}) {
     const profile = this.connections.get(profileId);

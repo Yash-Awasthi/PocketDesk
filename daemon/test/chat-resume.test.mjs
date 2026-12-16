@@ -1,6 +1,5 @@
-// Resuming a saved Claude Code conversation: the seeded transcript must survive the
-// next turn untouched, and the new reply must land once -- in the chat, on the wire
-// and in the saved history file.
+// Resuming a saved Claude Code conversation: the seeded transcript must survive the next turn untouched,
+// and the new reply must land once -- in the chat, on the wire and in the saved history file.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

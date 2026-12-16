@@ -1,17 +1,7 @@
 // The protocol contract, as a test.
-//
-// Every message the daemon answers is documented in daemon/README.md from the handler registry
-// (`scripts/gen-protocol-doc.mjs`, checked by test/protocol-doc.test.mjs). This file covers the
-// rest of the contract, without a phone in hand:
-//
-//   1. every type the app sends has a daemon handler, and every type it handles is sent;
-//   2. every documented message names a handler file that exists and declares it;
-//   3. every documented message is exercised by at least one test, kept honest by
-//      protocol-untested.txt, which may only shrink: a new message with no test fails, and a
-//      message that gains a test must be deleted from the list in the same commit;
-//   4. an unknown message type is refused with the documented error, against a real daemon.
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   REPO,
   check,
@@ -69,10 +59,9 @@ check("app handles at least 40 message types", received.size >= 40);
 const neverSent = [...received].filter((t) => !emitted.has(t));
 check(`every type the app handles is sent by the daemon${neverSent.length ? ": never sent " + neverSent.join(", ") : ""}`, neverSent.length === 0);
 
-// The generated table: `| \`type\` | \`src/handlers/x.js\` |` rows, one per message.
-const daemonDir = path.join(REPO, "daemon");
 // The daemon's wire version is declared once, by the compatibility baseline beside
 // daemon/src; server.js reads it through version.js instead of carrying a second literal.
+const daemonDir = path.join(REPO, "daemon");
 const compat = JSON.parse(fs.readFileSync(path.join(daemonDir, "protocol", "compat.json"), "utf8"));
 const serverSource = fs.readFileSync(path.join(daemonDir, "src", "server.js"), "utf8");
 check(
@@ -84,25 +73,37 @@ check(
   "the server takes its protocol version from version.js",
   /import \{[^}]*PROTOCOL_VERSION[^}]*\} from "\.\/version\.js"/.test(serverSource),
 );
-const readme = fs.readFileSync(path.join(daemonDir, "README.md"), "utf8");
-const rows = [...readme.matchAll(/^\| `([a-z][a-z0-9_]*)` \| `([^`]+)` \|$/gm)].map((m) => ({ type: m[1], file: m[2] }));
-const types = [...new Set(rows.map((r) => r.type))].sort();
-check(`the documented protocol has message types (${types.length})`, types.length > 200, String(types.length));
-check("each type is documented exactly once", types.length === rows.length, `${types.length} types, ${rows.length} rows`);
 
-// 2. The file a type names must exist and declare that method.
-const missingFile = rows.filter((r) => !fs.existsSync(path.join(daemonDir, r.file)));
-check(`every documented handler file exists${missingFile.length ? ": " + missingFile.map((r) => r.file).join(", ") : ""}`, missingFile.length === 0);
-const missingMethod = rows.filter((r) => {
-  if (!fs.existsSync(path.join(daemonDir, r.file))) return false;
-  const text = fs.readFileSync(path.join(daemonDir, r.file), "utf8");
-  return !new RegExp(`(?:^|\\s)(?:async\\s+)?${r.type}\\s*\\(`, "m").test(text) && !new RegExp(`handlers\\.${r.type}\\s*=`).test(text);
-});
-check(`every documented type is declared where the table says${missingMethod.length ? ": " + missingMethod.map((r) => `${r.type} -> ${r.file}`).join(", ") : ""}`, missingMethod.length === 0);
+// 2. Every handler module is a factory returning an object of message types; a stub context
+// lets it build the object without a live server. server.js may also add a few directly.
+function stubCtx() {
+  const fn = () => stubCtx();
+  return new Proxy(fn, {
+    get: (_t, prop) => (prop === "then" ? undefined : stubCtx()),
+    apply: () => stubCtx(),
+  });
+}
+const handlerTypes = new Set();
+const handlersDir = path.join(daemonDir, "src", "handlers");
+for (const file of fs
+  .readdirSync(handlersDir)
+  .filter((f) => f.endsWith(".js"))
+  .sort()) {
+  const mod = await import(pathToFileURL(path.join(handlersDir, file)).href);
+  const produced = typeof mod.default === "function" ? mod.default(stubCtx()) : null;
+  if (produced && typeof produced === "object") for (const k of Object.keys(produced)) handlerTypes.add(k);
+  else if (typeof mod.default === "function") {
+    const text = fs.readFileSync(path.join(handlersDir, file), "utf8");
+    for (const m of text.matchAll(/^\s{4}(?:async\s+)?([a-z][a-z0-9_]*)\s*\(/gm)) handlerTypes.add(m[1]);
+  }
+}
+for (const k of Object.keys(withSources({}, {}))) handlerTypes.add(k);
+for (const m of serverSource.matchAll(/handlers\.([a-z][a-z0-9_]*)\s*=/g)) handlerTypes.add(m[1]);
+const types = [...handlerTypes].sort();
+check(`the protocol has message types (${types.length})`, types.length > 200, String(types.length));
 
-// 3. Test coverage, ratcheted by a checked-in list of the messages that have none yet.
-// A type counts as covered only as a quoted string literal in another test file: prose in a
-// comment, or a longer type that merely contains the name, must not satisfy it.
+// 3. Test coverage, ratcheted by a checked-in list of the messages that have none yet. A type counts as
+// covered only as a quoted string literal in another test file: prose in a comment, or a longer type...
 const testText = fs
   .readdirSync(path.join(daemonDir, "test"))
   .filter((f) => f.endsWith(".mjs") && f !== "protocol-contract.test.mjs")

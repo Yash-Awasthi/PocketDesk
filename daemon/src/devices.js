@@ -1,11 +1,4 @@
-/**
- * Devices — client device registry with last-seen and revocation.
- *
- * Absorbed from openchamber / netbird (device list + revoke): every
- * authenticating client (phone, browser, share viewer) registers under a
- * stable client id; the phone can list all devices that ever connected, see
- * which are live, and revoke one — revoked ids are refused at hello with 4003.
- */
+/** Devices — client device registry with last-seen and revocation. */
 
 import fs from "node:fs";
 import os from "node:os";
@@ -18,9 +11,8 @@ const STORE = path.resolve(os.homedir(), DATA_DIR, "devices.json");
 
 const devices = new Map(); // clientId -> { id, name, platform, firstSeen, lastSeen, lastIp, revoked }
 let dirty = 0;
-// A device token never expires while the device keeps connecting (every hello touches lastSeen),
-// so an active pairing is never disrupted — only a token nobody has used in this long goes dead,
-// which caps how long a stolen-but-unused token stays a standing credential.
+// A device token never expires while the device keeps connecting (every hello touches lastSeen), so an
+// active pairing is never disrupted — only a token nobody has used in this long goes dead, which caps...
 const IDLE_EXPIRE_MS = 90 * 24 * 3600_000;
 
 function load() {
@@ -126,10 +118,7 @@ export function revoke(clientId) {
   return { ok: true, device: d };
 }
 
-/**
- * Binds a device to the iroh endpoint it first authenticated from. False when the
- * device is already bound to another key: its token is being used elsewhere.
- */
+/** Binds a device to the iroh endpoint it first authenticated from. */
 export function claimEndpoint(clientId, endpointId) {
   const d = devices.get(String(clientId));
   if (!d) return true;

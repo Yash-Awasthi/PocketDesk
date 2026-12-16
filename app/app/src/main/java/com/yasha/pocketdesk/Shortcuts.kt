@@ -18,10 +18,7 @@ import com.yasha.pocketdesk.hub.ClipSync
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/**
- * Sends the phone's clipboard to the PC. Android hands the clipboard only to the app in focus, so
- * this invisible activity takes focus for a moment, reads it, sends it and closes.
- */
+/** Sends the phone's clipboard to the PC. */
 class ClipSendActivity : ComponentActivity() {
     private var done = false
 

@@ -12,11 +12,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * `AppLock` as the activity actually uses it: the switch persists, a phone with no screen lock
- * is never gated, and a stop followed by an immediate return spends no prompt.
- *
- * The 30-second window itself is asserted in `AppLockWindowTest` on the JVM, because widening
- * it here would mean putting a phone to sleep for half a minute in CI.
+ * `AppLock` as the activity actually uses it: the switch persists, a phone with no screen lock is never
+ * gated, and a stop followed by an immediate return spends no prompt.
  */
 @RunWith(AndroidJUnit4::class)
 class AppLockInstrumentedTest {

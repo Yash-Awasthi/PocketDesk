@@ -1,12 +1,4 @@
-/**
- * Installed-application discovery — what the phone picks from when the tool it
- * wants has no manifest.
- *
- * GUI applications come from the platform's own index (Start Menu shortcuts,
- * /Applications bundles, .desktop entries) and CLI tools from PATH, so nothing
- * has to be declared ahead of time. The scan reads hundreds of directories, so
- * the result is cached until a caller asks for a refresh.
- */
+/** Installed-application discovery — what the phone picks from when the tool it wants has no manifest. */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,8 +27,8 @@ function walk(dir, match, depth, out) {
 }
 
 /**
- * Name and launch command of a freedesktop .desktop entry, or null when the
- * entry is hidden or describes no command.
+ * Name and launch command of a freedesktop .desktop entry, or null when the entry is hidden or describes
+ * no command.
  */
 function readDesktopEntry(file) {
   let text;
@@ -190,21 +182,14 @@ export function discover({ refresh = false } = {}) {
   return apps;
 }
 
-/**
- * Matches for a search box. The full scan runs into the thousands on a normal
- * machine, so the phone asks for a slice rather than the whole index.
- */
+/** Matches for a search box. */
 export function search(q = "", limit = 200, kind = null) {
   const needle = String(q).trim().toLowerCase();
   const apps = discover().filter((a) => !kind || a.kind === kind);
   return (needle ? apps.filter((a) => a.name.toLowerCase().includes(needle)) : apps).slice(0, limit);
 }
 
-/**
- * The discovered entry for an absolute path, or null. Callers launch only what
- * this returns: a client-supplied path reaches a shell (`cmd /c start`, the
- * PTY's `cmd /c`), so an arbitrary string would be a command injection.
- */
+/** The discovered entry for an absolute path, or null. */
 export function find(p) {
   if (!p) return null;
   const want = IS_WIN ? String(p).toLowerCase() : String(p);

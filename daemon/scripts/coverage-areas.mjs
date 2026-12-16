@@ -1,8 +1,4 @@
 // What the daemon suite covers, per area of src/.
-//
-// `c8 --reporter=json-summary` writes coverage/coverage-summary.json; this groups it the way the
-// plan asks for ("a floor per src/ area") and prints a table. Used ad hoc and by
-// `scripts/check-coverage.mjs`, which applies the floors.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 

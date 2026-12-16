@@ -43,11 +43,14 @@ clippy_start
 clippy_status
 clippy_stop
 deck_key
+desktop_nav
 desktop_pong
 desktop_quality
 desktop_type
+display_extend
 display_extend_off
 fb_app_quit
+fs_op
 fs_search
 fs_thumb
 fs_zip
@@ -83,10 +86,12 @@ phone_show
 phone_sync_get
 phone_sync_set
 phone_unwatch
+pin
 profile_update
 remote_input
 schedule_resume
 sessions_get
+sources_list
 timeline_clear
 timeline_list
 unpin

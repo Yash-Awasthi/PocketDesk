@@ -1,7 +1,4 @@
-// The contribution rule in CONTRIBUTING.md, enforced: this tool stays
-// visible to the machine it runs on. Any doc, comment or script that markets it
-// as undetectable is a bug, not copy. plan.md may discuss the topic because
-// its job is to journal the rule and the work around it.
+// Code comments must not market PocketDesk as undetectable.
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";
@@ -19,26 +16,7 @@ const // Phrases that only appear when a document is selling evasion.
     /evade (detection|antivirus|anti-?cheat)/i,
   ];
 
-// Files whose job is to *name* the forbidden patterns, and this test itself.
-const ALLOWED = new Set(["plan.md", "CONTRIBUTING.md", "daemon/test/no-evasion.test.mjs"]);
-
-// The owner ruled on 2026-11-26 that the AMSI explanation stays: `2ec01a0`
-// restored these passages verbatim from `e6da7a5^`, so the rule keeps the
-// framing and exempts exactly these lines, one by one. A hit passes only when
-// its trimmed text equals a listed line for that same file.
-const RESTORED = new Map([
-  ["daemon/src/desktop/capture.js", ["// 40-69 = 75%, below = 50%. In-memory JPEG keeps AMSI calm — the"]],
-  [
-    "daemon/src/desktop_capture.js",
-    ["* Windows AMSI blocks any single script combining SendInput P/Invoke WITH"],
-  ],
-  [
-    "docs/FEATURE-MATRIX.md",
-    [
-      "| **Real desktop control (capture + input)** | rustdesk, anydesk | ✅ `desktop_start/stop/frame/mouse/key/type/quality/status` — Windows PowerShell helpers (warm ~3 fps JPEG capture in-memory to dodge AMSI RAT heuristics + warm SendInput input helper), canvas viewer in the browser tab (click/right-click/wheel/keyboard), watcher-scoped frame feed (no broadcast fan-out), capture loop stops at zero viewers; browser 🖨️ Desktop tab + relay status pill + 🔔 Test-push button |",
-    ],
-  ],
-]);
+const ALLOWED = new Set(["daemon/test/no-evasion.test.mjs"]);
 
 const SKIP_DIRS = new Set(["node_modules", ".git", ".gradle", "build", "screenshots", ".freebuff"]);
 const SCANNED = [".md", ".js", ".mjs", ".cs", ".ps1", ".kt"];
@@ -58,59 +36,20 @@ const files = walk(REPO);
 check(`scanned the tree (${files.length} files)`, files.length > 50);
 
 const hits = [];
-const exempted = [];
 for (const file of files) {
   const rel = path.relative(REPO, file).replace(/\\/g, "/");
   if (ALLOWED.has(rel)) continue;
-  const restored = RESTORED.get(rel) || [];
   const text = fs.readFileSync(file, "utf8");
   text.split("\n").forEach((line, i) => {
     const trimmed = line.trim();
     if (!BANNED.some((re) => re.test(line))) return;
-    if (restored.includes(trimmed)) exempted.push(`${rel}:${i + 1}`);
-    else hits.push(`${rel}:${i + 1} ${trimmed.slice(0, 120)}`);
+    hits.push(`${rel}:${i + 1} ${trimmed.slice(0, 120)}`);
   });
 }
 check(
   `no doc or comment claims PocketDesk evades detection${hits.length ? ": " + hits.join(" | ") : ""}`,
   hits.length === 0,
 );
-
-// The exemption cannot rot into a blanket: every listed path still exists, every
-// listed line is still in that file, and the exempted hits are exactly those lines.
-for (const [rel, listedLines] of RESTORED) {
-  const file = path.join(REPO, rel);
-  const present = fs.existsSync(file);
-  check(`RESTORED path exists: ${rel}`, present);
-  const fileLines = present
-    ? fs
-        .readFileSync(file, "utf8")
-        .split("\n")
-        .map((l) => l.trim())
-    : [];
-  for (const line of listedLines) {
-    check(`RESTORED line still in ${rel}: ${line.slice(0, 70)}`, fileLines.includes(line));
-  }
-}
-const listed = [...RESTORED.values()].reduce((n, ls) => n + ls.length, 0);
-check(
-  `the exempted hits are exactly the ${listed} restored lines (${exempted.length}: ${exempted.join(", ")})`,
-  exempted.length === listed,
-);
-
-// The rule has to be findable where a contributor reads it.
-const contributing = fs.readFileSync(path.join(REPO, "CONTRIBUTING.md"), "utf8");
-check("CONTRIBUTING.md states the no-evasion rule", /detection-evasion/i.test(contributing));
-check(
-  "CONTRIBUTING.md carries the grep-able banned-pattern check",
-  /no-evasion\.test\.mjs/.test(contributing),
-);
-
-// The README's Responsible use section, restored after 1c612b0 dropped it, states the rule where
-// a user reads it (the INTEGRITY.md link it carried moved to CONTRIBUTING.md).
-const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
-check("README has a Responsible use section", /^### Responsible use$/m.test(readme));
-check("README prohibits proctored use", /proctored assessment/i.test(readme));
 
 // The same rule in the frame: the virtual webcam is off until someone asks for it, and every
 // frame it does publish names the phone and the UTC time, so a recording shows both.

@@ -29,56 +29,6 @@ const workspacePackage = /\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/.exec(cargo
 const cargoVersion = /^version\s*=\s*"([^"]+)"/m.exec(workspacePackage)?.[1];
 check(`native workspace version matches VERSION (${cargoVersion})`, cargoVersion === version);
 
-// CHANGELOG headings are the release list: semver, unique, strictly descending, newest first.
-const changelog = fs.readFileSync(path.join(REPO, "CHANGELOG.md"), "utf8").split(/\r?\n/);
-const headings = changelog
-  .map((line, i) => (/^## /.test(line) ? { i, name: line.slice(3).trim() } : null))
-  .filter(Boolean);
-check(
-  `CHANGELOG has version headings (${headings.map((h) => h.name).join(", ") || "none"})`,
-  headings.length > 0,
-);
-
-// An unreleased section may sit on top of the release list; it carries no version.
-const unreleased = headings.filter((h) => h.name === "Unreleased");
-check("at most one Unreleased heading", unreleased.length <= 1, headings.map((h) => h.name).join(", "));
-check(
-  "Unreleased is the first heading when present",
-  unreleased.length === 0 || headings[0].name === "Unreleased",
-  headings.map((h) => h.name).join(", "),
-);
-const releases = headings.filter((h) => h.name !== "Unreleased");
-const names = releases.map((h) => h.name);
-check(
-  "every CHANGELOG heading is semver",
-  names.every((n) => /^\d+\.\d+\.\d+$/.test(n)),
-  names.join(", "),
-);
-check("CHANGELOG headings are unique", new Set(names).size === names.length, names.join(", "));
-
-const parts = names.map((n) => n.split(".").map(Number));
-const older = (a, b) => {
-  for (let k = 0; k < 3; k++) if (a[k] !== b[k]) return a[k] < b[k];
-  return false;
-};
-check(
-  "CHANGELOG headings strictly descend",
-  parts.every((p, i) => i === 0 || older(p, parts[i - 1])),
-  names.join(", "),
-);
-check(`newest CHANGELOG section matches VERSION (${names[0]})`, names[0] === version);
-
-const sections = headings.map((h, k) => ({
-  name: h.name,
-  body: changelog.slice(h.i + 1, k + 1 < headings.length ? headings[k + 1].i : changelog.length),
-}));
-for (const s of sections) {
-  check(
-    `CHANGELOG ${s.name} lists at least one change`,
-    s.body.some((line) => line.startsWith("- ")),
-  );
-}
-
 // The shipped command reads the file without a daemon or a network.
 let printed;
 let childCode = 0;

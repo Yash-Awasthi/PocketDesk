@@ -1,8 +1,6 @@
 /**
- * RM3 HID input backend: keystrokes and clicks as standard HID reports to a virtual device, so
- * input arrives as ordinary HID events rather than synthesised ones. It sits behind the plan4
- * backend seam in capture.js: when no virtual HID device answers, the controller stays on
- * sendinput and the reason lands on inputBackend for the status note.
+ * RM3 HID input backend: keystrokes and clicks as standard HID reports to a virtual device, so input
+ * arrives as ordinary HID events rather than synthesised ones.
  */
 
 import net from "node:net";
@@ -276,6 +274,7 @@ const DEFAULT_BOUNDS = { width: 1920, height: 1080 };
  * @property {string} [button]
  * @property {number} [wheel]
  * @property {number} [hwheel]
+ * /
  */
 
 /**
@@ -283,12 +282,14 @@ const DEFAULT_BOUNDS = { width: 1920, height: 1080 };
  * @property {number} key
  * @property {string[]} [mods]
  * @property {string} [press]
+ * /
  */
 
 /**
  * @typedef {Object} HidDevice
  * @property {(kind: number, payload: number[] | Buffer) => Promise<unknown>} write - One framed report; writes stay in order.
  * @property {() => void} close - Release the device.
+ * /
  */
 
 /** 8-byte boot keyboard report: modifiers byte, reserved byte, six key slots (0 = none). */
@@ -367,16 +368,15 @@ export function openHidDevice(pipe = HID_PIPE) {
 }
 
 /**
- * The HID backend behind the plan4 seam: the same op payloads the sendinput backend receives,
- * delivered as standard HID reports to a virtual device instead of SendInput, so input arrives as
- * ordinary HID events. Held buttons and modifiers persist across calls, the way a real device holds
- * them; reads (the cursor) still go through the existing helper, since a read injects nothing.
+ * The HID backend behind the plan4 seam: the same op payloads the sendinput backend receives, delivered as
+ * standard HID reports to a virtual device instead of SendInput, so input arrives as ordinary HID events.
  */
 export class HidInputBackend {
   /**
    * @param {import("./capture.js").DesktopController} controller
    * @param {HidDevice} device
    * @param {{getBounds?: () => {width: number, height: number} | null}} [options]
+   * /
    */
   constructor(controller, device, options = {}) {
     /** @type {string} */
@@ -410,10 +410,10 @@ export class HidInputBackend {
   }
 
   /**
-   * Move or click the pointer. The position rides on every event report (the RHI Batch pattern),
-   * so a click can never land before its move; wheel events arrive as their own report.
+   * Move or click the pointer.
    * @param {MouseArgs} [args]
    * @returns {Promise<{ok: boolean, error?: string}>}
+   * /
    */
   async mouse(args) {
     const a = args || /** @type {MouseArgs} */ ({});
@@ -459,10 +459,10 @@ export class HidInputBackend {
   }
 
   /**
-   * Press a key by virtual key code. press "down"/"up" hold the key half across calls; a tap
-   * presses the requested modifiers around the key and releases them after, as sendinput does.
+   * Press a key by virtual key code.
    * @param {KeyArgs} [args]
    * @returns {Promise<{ok: boolean, error?: string}>}
+   * /
    */
   async key(args) {
     const a = args || /** @type {KeyArgs} */ ({});
@@ -500,10 +500,9 @@ export class HidInputBackend {
 
   /**
    * Type text: every character goes out as its HID scan code, shift where the key needs it.
-   * Characters with no scan code (emoji and the like) are skipped, the HID analogue of a key the
-   * layout does not have.
    * @param {string} text
    * @returns {Promise<{ok: boolean, error?: string}>}
+   * /
    */
   async type(text) {
     try {
@@ -538,12 +537,12 @@ export class HidInputBackend {
 }
 
 /**
- * Put the HID backend behind the seam when a virtual device answers; when none does, the
- * controller stays on sendinput and the reason lands on inputBackend for the status note. No
- * protocol message changes: the active backend name rides the existing desktop_status note.
+ * Put the HID backend behind the seam when a virtual device answers; when none does, the controller stays
+ * on sendinput and the reason lands on inputBackend for the status note.
  * @param {import("./capture.js").DesktopController} controller
  * @param {{device?: HidDevice, pipe?: string, getBounds?: () => {width: number, height: number} | null, reason?: string}} [options]
  * @returns {Promise<{name: string, reason: string}>}
+ * /
  */
 export async function registerHidBackend(controller, options = {}) {
   const device = options.device || (await openHidDevice(options.pipe));

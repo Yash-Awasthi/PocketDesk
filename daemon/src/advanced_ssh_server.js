@@ -1,13 +1,6 @@
 /**
- * Advanced SSH Server — drop-in SSH server with pluggable auth, per-user
- * command allowlists, session recording and idle reaping.
- *
- * Inspired by bifroest and sshwifty (and sshportal). `start()` puts a real
- * ssh2 listener in front of the user/session bookkeeping: clients connect
- * with a password or public key, exec requests are gated by the per-user
- * allowlist before they run, and shell requests get a PTY. The host key is
- * generated once and kept in the config directory, so a client's
- * trust-on-first-use record survives daemon restarts.
+ * Advanced SSH Server — drop-in SSH server with pluggable auth, per-user command allowlists, session
+ * recording and idle reaping.
  */
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -90,9 +83,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
     this.server = null;
   }
 
-  /**
-   * Register a user.
-   */
+  /** Register a user. */
   registerUser(username, options = {}) {
     const user = {
       username,
@@ -107,12 +98,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
     return user;
   }
 
-  /**
-   * Authenticate a user. A user registered with no credential at all is open
-   * by construction; one with a credential must present THAT credential. The
-   * old trailing `return true` let `method: "publickey"` walk straight past a
-   * configured password hash.
-   */
+  /** Authenticate a user. */
   authenticate(username, method, credential) {
     const user = this.users.get(username);
     if (!user) return false;
@@ -134,9 +120,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
     return false;
   }
 
-  /**
-   * Create a new session.
-   */
+  /** Create a new session. */
   createSession(username, clientIp, method) {
     const user = this.users.get(username);
     if (!user) return null;
@@ -164,8 +148,8 @@ export class AdvancedSSHServerManager extends EventEmitter {
   }
 
   /**
-   * Execute a command in a session (respects the per-user allowlist and the
-   * server-level forceCommand; recorded with a timestamp).
+   * Execute a command in a session (respects the per-user allowlist and the server-level forceCommand;
+   * recorded with a timestamp).
    */
   executeCommand(sessionId, command) {
     const session = this.sessions.get(sessionId);
@@ -203,9 +187,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
     return true;
   }
 
-  /**
-   * End a session.
-   */
+  /** End a session. / */
   endSession(sessionId) {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
@@ -219,9 +201,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
     return this.recordings.get(sessionId) || [];
   }
 
-  /**
-   * End sessions idle past the configured timeout; returns count ended.
-   */
+  /** End sessions idle past the configured timeout; returns count ended. */
   checkIdleSessions() {
     let ended = 0;
     const now = Date.now();

@@ -1,6 +1,4 @@
-// M2.2: no shell-string child processes. daemon/src passes an argv array to
-// execFile/execFileSync/spawn/spawnSync, never a command string to exec/execSync,
-// so a value from a message can never become shell syntax.
+// M2.2: no shell-string child processes.
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";

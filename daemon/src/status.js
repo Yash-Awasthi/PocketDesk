@@ -1,6 +1,5 @@
-// `pocketdesk --status`: what is running, as whom, on which ports, from which folder, and what
-// happens when it dies. Every line is measured on this machine right now — a status that guesses is
-// worse than no status, because it is what a person checks before handing the PC to someone else.
+// `pocketdesk --status`: what is running, as whom, on which ports, from which folder, and what happens
+// when it dies.
 import fs from "node:fs";
 import os from "node:os";
 import net from "node:net";
@@ -107,11 +106,7 @@ function autoStart() {
   return null;
 }
 
-/**
- * What RedMode needs and does not have here. The gate and the canary cover have to reach an app that
- * runs elevated, and the daemon has to come back after the app force-closes it; without both, the
- * mirror keeps a see-through hole or stays dead, so the switch is on but the gating is not.
- */
+/** What RedMode needs and does not have here. */
 export function redModeGaps(on = redMode()) {
   if (!on) return [];
   const task = autoStart();

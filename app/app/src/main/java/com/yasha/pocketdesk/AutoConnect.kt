@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * The phone hub only works while the app is linked to the PC, so the PC last connected to is
- * linked again when the app starts and after the phone restarts, without opening the app.
+ * The phone hub only works while the app is linked to the PC, so the PC last connected to is linked again
+ * when the app starts and after the phone restarts, without opening the app.
  */
 object AutoConnect {
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }

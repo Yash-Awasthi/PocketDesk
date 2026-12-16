@@ -1,12 +1,6 @@
 /**
- * Account switching for coding agents: the login an agent keeps on this PC (files, keys inside JSON
- * files, rows of a VS Code style state.vscdb) is saved per account and restored to switch, the way
- * the Freebuff vault does it for Freebuff. One account per person's own logins: no rotation, no
- * device-identity changes.
- *
- * Saved logins hold tokens: they live in the config dir (owner-only, like config.json) and never
- * reach the phone, which sees only an account's label and email. AH_HOME and AH_USERDATA relocate
- * the roots (tests); PD_ACCOUNTS relocates the vault.
+ * Account switching for coding agents: the login an agent keeps on this PC (files, keys inside JSON files,
+ * rows of a VS Code style state.vscdb) is saved per account and restored to switch, the way the...
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -33,10 +27,7 @@ const jwtEmail = (t) => {
   }
 };
 
-/**
- * Where each agent keeps its login. A source is a whole file, one key path inside a JSON file, or
- * rows of a SQLite key/value table. [app] is the process that must be closed before rows change.
- */
+/** Where each agent keeps its login. */
 const AGENTS = {
   claude: {
     sources: () => [
@@ -240,10 +231,7 @@ export async function save(agent, label) {
   return { ok: true, id };
 }
 
-/**
- * Restores a saved login. The current one is saved first under its email (or "Previous") unless it
- * already is, so a switch never loses an account.
- */
+/** Restores a saved login. */
 export async function switchTo(agent, id, isRunning = () => false) {
   if (!supported(agent)) return { ok: false, error: `no account switching for ${agent}` };
   const target = loadVault(agent)[id];

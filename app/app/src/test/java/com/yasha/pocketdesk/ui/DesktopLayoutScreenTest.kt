@@ -21,11 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * The desktop viewer at the three widths it meets: a compact phone, a tablet, and a foldable with
- * a hinge. [desktopLayout] decides the panes; these tests pin what is composed and where the rail
- * lands, so a layout that ignores the width fails by width.
- */
+/** The desktop viewer at the three widths it meets: a compact phone, a tablet, and a foldable with a hinge. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])

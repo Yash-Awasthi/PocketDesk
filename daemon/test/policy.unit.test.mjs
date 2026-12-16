@@ -1,6 +1,5 @@
-// The policy store: the registry key, the ProgramData JSON copy, and the rule that either one set to
-// 0 disables the feature. The registry half runs for real against HKCU (no admin needed) through the
-// same env override the installer and the CLI use.
+// The policy store: the registry key, the ProgramData JSON copy, and the rule that either one set to 0
+// disables the feature.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

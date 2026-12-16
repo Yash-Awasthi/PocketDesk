@@ -1,8 +1,5 @@
-// The mark on a remote sense: the phone's name and the UTC clock, burned into every frame the
-// virtual webcam hands to Windows, so a recorded call shows what it was and when. Pure so a test
-// can draw into a buffer without a camera, a phone or a display.
-//
-// Frames are BGRX (little-endian BGR0 from ffmpeg): byte 0 blue, 1 green, 2 red, 3 unused.
+// The mark on a remote sense: the phone's name and the UTC clock, burned into every frame the virtual
+// webcam hands to Windows, so a recorded call shows what it was and when.
 
 const GLYPHS = {
   A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
@@ -66,11 +63,7 @@ export function fitLabel(text, width, scale) {
   return String(text).slice(0, room);
 }
 
-/**
- * Draw [text] into a BGRX [frame] along the bottom-left: a darkened strip, white glyphs. The
- * scale follows the frame width so the mark stays legible on small phone frames and on 4K.
- * Returns the text actually drawn, or "" when the frame is too small to mark.
- */
+/** Draw [text] into a BGRX [frame] along the bottom-left: a darkened strip, white glyphs. */
 export function stamp(frame, width, height, text) {
   const scale = Math.max(1, Math.min(3, Math.round(width / 960) || 1));
   const pad = 4 * scale;

@@ -25,11 +25,7 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
-/**
- * The phone's notifications on the PC, and what the PC does with them: dismiss, reply, run an
- * action. Android binds this only while its owner grants notification access. Which ones are
- * mirrored and how they read follow NectarLink's NotificationReader (GPL-3.0).
- */
+/** The phone's notifications on the PC, and what the PC does with them: dismiss, reply, run an action. */
 class HubNotifications : NotificationListenerService() {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "hub-notifs").apply { isDaemon = true } }
     private val icons = LruCache<String, String>(48)

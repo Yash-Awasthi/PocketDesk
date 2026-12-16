@@ -5,11 +5,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/**
- * ReconnectPolicy decides how long the phone waits between reconnect attempts.
- * The jitter is random by design, so every assertion here is a range assertion
- * against the bounds the ladder promises, never an equality against a delay.
- */
+/** ReconnectPolicy decides how long the phone waits between reconnect attempts. */
 class ReconnectPolicyTest {
 
     /** The delay for the next attempt, or null once the ladder is spent. */

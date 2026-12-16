@@ -1,13 +1,4 @@
-/**
- * Activity Monitor — per-session activity state machine with busy→quiet detection.
- *
- * Absorbed from webmux/purplemux (busy→quiet push), control-room/codeman
- * (activity-state classifier), tmux (monitor-activity/monitor-silence).
- *
- * States: "working" (output flowing), "quiet" (output stopped after activity),
- * "asking" (agent needs input), "done" (turn finished), "error".
- * Transitions are emitted so the server can broadcast and push-notify.
- */
+/** Activity Monitor — per-session activity state machine with busy→quiet detection. */
 
 const SWEEP_INTERVAL_MS = 5_000;
 

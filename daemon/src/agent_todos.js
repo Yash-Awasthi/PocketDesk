@@ -1,14 +1,4 @@
-/**
- * Agent Todos — live task lists of a running session.
- *
- * Absorbed from c9watch / claude-threads / codeman (watch the agent's plan:
- * pending/in_progress/completed items pushed live as the agent works).
- *
- * The daemon also derives a todo list automatically: whenever a chat turn
- * finishes, the assistant transcript tail is scanned for markdown task items
- * ("- [ ]"/"- [x]") so agents that plan in plain markdown show up in the UI
- * without any client-side parsing.
- */
+/** Agent Todos — live task lists of a running session. */
 
 const MAX_ITEMS = 200;
 
@@ -63,9 +53,8 @@ export function fromMarkdown(text) {
 }
 
 /**
- * Called by the server when a chat turn finishes: replaces the derived board
- * if the final assistant message carries markdown checkboxes. Returns the
- * (possibly empty) board so the caller can broadcast.
+ * Called by the server when a chat turn finishes: replaces the derived board if the final assistant
+ * message carries markdown checkboxes.
  */
 export function observeTurnEnd(sessionId, transcript) {
   for (let i = transcript.length - 1; i >= 0; i--) {

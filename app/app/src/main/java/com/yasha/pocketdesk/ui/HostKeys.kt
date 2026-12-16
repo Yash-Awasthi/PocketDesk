@@ -8,10 +8,7 @@ private const val UP = 0x26
 private const val RIGHT = 0x27
 private const val DOWN = 0x28
 
-/**
- * Shortcut bar entries for the PC's OS (`process.platform` from the welcome). A Mac takes Cmd
- * (the "win" modifier on the wire) where Windows and Linux take Ctrl.
- */
+/** Shortcut bar entries for the PC's OS (`process.platform` from the welcome). */
 internal fun shortcutsFor(os: String): List<Pair<String, Combo>> = when (os) {
     "darwin" -> listOf(
         "Copy" to Combo(0x43, listOf("win")),
@@ -56,9 +53,8 @@ internal fun shortcutsFor(os: String): List<Pair<String, Combo>> = when (os) {
 }
 
 /**
- * Three-finger swipes do what they do on that OS's own touchpad: sideways switches desktop
- * (fingers left = the next one to the right), up shows every window, down the app's windows
- * on a Mac and the desktop elsewhere.
+ * Three-finger swipes do what they do on that OS's own touchpad: sideways switches desktop (fingers left =
+ * the next one to the right), up shows every window, down the app's windows on a Mac and the desktop...
  */
 internal fun swipeCombo(os: String, swipe: Swipe): Combo = when (os) {
     "darwin" -> when (swipe) {

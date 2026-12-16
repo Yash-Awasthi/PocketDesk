@@ -103,16 +103,7 @@ import com.yasha.pocketdesk.WsClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Remote desktop from the phone. Touchpad mode (default): one finger moves the
- * PC cursor relatively and a tap left-clicks at it; direct mode clicks where you
- * tap. Hold then move drags, a long press right-clicks. Two fingers: pinch zooms,
- * a drag scrolls either way (pans when zoomed in with direct taps), a quick tap right-clicks.
- * Three fingers work like the PC's own touchpad: sideways switches desktop, up shows every
- * window, down shows the desktop (the app's windows on a Mac), a tap middle-clicks.
- * The L/R buttons click at the cursor, Drag holds the left button, Apps launches
- * anything installed on the PC.
- */
+/** Remote desktop from the phone. */
 @Composable
 fun DesktopScreen(
     ws: WsClient,
@@ -869,10 +860,7 @@ private class Viewport(val f: IntSize, val viewW: Float, val viewH: Float, val z
     }
 }
 
-/**
- * Landscape without system bars while the desktop is fullscreen. Deliberately no
- * undo on dispose: rotating recreates the activity, and an undo there flips it back.
- */
+/** Landscape without system bars while the desktop is fullscreen. */
 @Composable
 fun DesktopFullscreenEffect(fullscreen: Boolean) {
     val view = LocalView.current
@@ -990,10 +978,7 @@ private fun CaptureDialog(ws: WsClient, onClose: () -> Unit) {
     )
 }
 
-/**
- * Recent clippy captures, newest first. A game's Ctrl+C never reaches Windows, so the
- * typed buffer is what gets pasted; the system clipboard is only the fallback.
- */
+/** Recent clippy captures, newest first. */
 @Composable
 private fun ClippyDialog(ws: WsClient, onClose: () -> Unit) {
     AlertDialog(

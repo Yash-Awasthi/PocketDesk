@@ -10,9 +10,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * The daemon sends a mixed manifest list: CLI agents carry a `bin`, while GUI
- * applications carry an absolute path per platform and no `bin` at all. The app
- * has to tell the two apart to know whether to offer a terminal or a launch.
+ * The daemon sends a mixed manifest list: CLI agents carry a `bin`, while GUI applications carry an
+ * absolute path per platform and no `bin` at all.
  */
 class ProtocolTest {
 

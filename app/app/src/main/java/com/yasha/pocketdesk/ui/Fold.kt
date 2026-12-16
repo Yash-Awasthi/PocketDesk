@@ -6,8 +6,8 @@ import androidx.window.layout.DisplayFeature
 import androidx.window.layout.FoldingFeature
 
 /**
- * A hinge in the terms the layout helpers take: where it crosses the window, whether it splits
- * left from right, and whether content may cross it.
+ * A hinge in the terms the layout helpers take: where it crosses the window, whether it splits left from
+ * right, and whether content may cross it.
  */
 internal data class Hinge(val centerPx: Int, val vertical: Boolean, val separating: Boolean)
 
@@ -17,10 +17,7 @@ internal fun DisplayFeature.toHinge(): Hinge? = when (this) {
     else -> null
 }
 
-/**
- * The x of the first separating vertical hinge in dp, or null when the window has none. A
- * horizontal hinge is a laptop fold: the panes still split left and right, so it is ignored.
- */
+/** The x of the first separating vertical hinge in dp, or null when the window has none. */
 internal fun foldAtDp(hinges: List<Hinge>, density: Float): Dp? {
     val hinge = hinges.firstOrNull { it.vertical && it.separating } ?: return null
     if (density <= 0f) return null

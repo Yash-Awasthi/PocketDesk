@@ -88,9 +88,7 @@ function send(o) {
   ws.send(JSON.stringify(o));
 }
 async function collect(preds, timeoutMs = 15000) {
-  // Resolves when every pred has matched at least once; returns array of first
-  // matches. Scans the seen log forward from a cursor so already-matched
-  // messages can't starve the remaining preds.
+  // Resolves when every pred has matched at least once; returns array of first matches.
   const got = new Array(preds.length).fill(null);
   const deadline = Date.now() + timeoutMs;
   for (let idx = 0; got.some((g) => g === null);) {
@@ -151,9 +149,8 @@ async function run() {
     check("result flips state to idle", Boolean(doneEv));
 
     send({ type: "attach", id });
-    // Session creation already sends a chatreplay, and it now carries the spawn's
-    // system line, so "not empty" no longer distinguishes it from this one. Match
-    // the replay that actually holds the turn instead.
+    // Session creation already sends a chatreplay, and it now carries the spawn's system line, so "not
+    // empty" no longer distinguishes it from this one.
     const replay = await next(
       (m) =>
         m.type === "chatreplay" &&

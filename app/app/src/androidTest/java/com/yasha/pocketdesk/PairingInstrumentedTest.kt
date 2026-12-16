@@ -8,13 +8,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The pairing payload, decoded on a device:
- * `pocketdesk://pair#<base64url JSON {u,t,f,i,n}>`, exactly as `buildPair` in
- * daemon/src/server.js writes it.
- *
- * This is the instrumented twin of the JVM `PairingTest`: same payloads, but the base64
- * and JSON implementations are Android's. A phone that cannot read this link cannot pair,
- * so it is the first thing the emulator job checks.
+ * The pairing payload, decoded on a device: `pocketdesk://pair#<base64url JSON {u,t,f,i,n}>`, exactly as
+ * `buildPair` in daemon/src/server.js writes it.
  */
 @RunWith(AndroidJUnit4::class)
 class PairingInstrumentedTest {

@@ -1,5 +1,4 @@
-// The reproducible-build fingerprint has to be stable and has to refuse things that
-// are not zips, otherwise the release check in docs/REPRODUCIBLE-BUILD.md is noise.
+// The reproducible-build fingerprint must be stable and refuse non-zips.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";

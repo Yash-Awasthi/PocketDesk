@@ -1,21 +1,4 @@
-/**
- * Freebuff control — mobile control surface for the Freebuff desktop app.
- *
- * Exposes what Freebuff actually stores on this machine, without reaching
- * into the running app's memory:
- *   - profile dir:    %APPDATA%/Freebuff (Electron profile: Preferences,
- *                     Local State, Network session, Local Storage)
- *   - skills:         ~/.claude/skills (+ project .claude/skills, any dirs in
- *                     FB_SKILLS_DIRS) — the skill store Freebuff loads at
- *                     session start ("read fresh from disk")
- *   - auth:           the codebuff.com session in ~/.config/freebuff-desktop/
- *                     state.json. Signed-in accounts are saved on the PC so
- *                     the phone can switch between them; only email and name
- *                     ever leave the PC.
- *
- * Env knobs (used by tests): FB_PROFILE_DIR, FB_SKILLS_DIRS (path-separator
- * separated), FB_APP_EXE, FB_STATE_FILE, FB_VAULT.
- */
+/** Freebuff control — mobile control surface for the Freebuff desktop app. */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

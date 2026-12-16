@@ -1,16 +1,6 @@
-/**
- * Stream JSON Parser — Parse and format AI agent streaming JSON output.
- *
- * Inspired by claude-stream-json-parser (Rust).
- * Processes JSON Lines output from AI agents, converting each message
- * into structured, human-readable format.
- *
- * NOTE: this file was ported from TS-syntax-in-.js to plain ESM (it could not
- * be imported under the package's "type": "module" before).
- */
+/** Stream JSON Parser — Parse and format AI agent streaming JSON output. */
 
-// ============================================================================
-// Stream Parser
+// ============================================================================ Stream Parser
 // ============================================================================
 
 export class StreamJsonParser {
@@ -26,6 +16,7 @@ export class StreamJsonParser {
    * Parse a single JSON line from AI agent output.
    * @param {string} line
    * @returns {object|null} parsed message or null when blank/unparseable
+   * /
    */
   parseLine(line) {
     const trimmed = line.trim();
@@ -43,6 +34,7 @@ export class StreamJsonParser {
    * Parse multiple lines at once.
    * @param {string} lines
    * @returns {object[]}
+   * /
    */
   parseLines(lines) {
     return lines
@@ -55,6 +47,7 @@ export class StreamJsonParser {
    * Format a stream event into a structured message.
    * @param {object} event
    * @returns {object}
+   * /
    */
   formatMessage(event) {
     const base = {
@@ -133,9 +126,9 @@ export class StreamJsonParser {
 
   /**
    * Format one tool_result block into a RESULT line, clearing its pending tool_use.
-   * content is optional: a cancelled result can arrive without one.
    * @param {{toolUseId: string, content?: string, isError?: boolean}} result
    * @returns {string}
+   * /
    */
   formatToolResult(result) {
     const contentPreview = String(result.content ?? "").slice(0, 200);
@@ -167,6 +160,7 @@ export class StreamJsonParser {
   /**
    * Get session statistics.
    * @returns {{messageCount: number, totalInputTokens: number, totalOutputTokens: number, pendingTools: number}}
+   * /
    */
   getStats() {
     return {
@@ -180,14 +174,13 @@ export class StreamJsonParser {
   /**
    * Get all pending tool uses.
    * @returns {object[]}
+   * /
    */
   getPendingTools() {
     return Array.from(this.sessionTools.values());
   }
 
-  /**
-   * Reset session state.
-   */
+  /** Reset session state. */
   reset() {
     this.sessionTools.clear();
     this.messageCount = 0;

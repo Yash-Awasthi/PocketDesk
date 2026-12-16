@@ -49,14 +49,7 @@ const execFileP = (bin, args, opts) =>
     execFile(bin, args, opts, (err, stdout) => (err ? reject(err) : resolve({ stdout })));
   });
 
-/**
- * Which known agent binaries have a live process right now.
- *
- * Shells out because Windows offers no cheap process listing: `wmic` was removed in 11 24H2 (it
- * fails in ~90 ms) so `tasklist` is the normal path, and it takes ~6 s here for 498 processes and
- * much longer on a loaded machine. `tasklist` must not use `/v`: window titles take it from
- * ~0.35 s to ~21 s, and only image names are matched anyway.
- */
+/** Which known agent binaries have a live process right now. */
 async function probeAgents() {
   const opts = { encoding: "utf-8", timeout: 120_000, windowsHide: true };
   let out;
@@ -190,10 +183,8 @@ export default function agentsHandlers(ctx) {
     },
     async create(ws, msg) {
       await registry.ready;
-      // A discovered CLI tool has no manifest, so the phone sends its path
-      // instead of a harness id; the PTY does not care which it was.
-      // The path reaches the PTY's `cmd /c`, so only a discovered tool is
-      // accepted — an arbitrary string would be a command injection.
+      // A discovered CLI tool has no manifest, so the phone sends its path instead of a harness id; the
+      // PTY does not care which it was.
       const tool = msg.path ? appDiscovery.find(String(msg.path)) : null;
       if (msg.path && !tool)
         return send(ws, { type: "error", message: `not a discovered tool: ${msg.path}` });
@@ -306,13 +297,8 @@ export default function agentsHandlers(ctx) {
       send(ws, { type: "sessions_get", items: allSessions() });
     },
     async sessions_scan(ws, _msg) {
-      // Zero-touch OS-level agent scan (c9watch/nexting): which known agent
-      // binaries have live processes right now, with their command lines.
-      //
-      // The probe shells out and takes ~6 s on this machine (~500 processes) and far longer on a
-      // busy one, so no caller is made to wait for it: a scan in flight is shared, the answer is
-      // the last list with `refreshing: true` until the probe lands, and the phone can ask again.
-      // An earlier version awaited the probe, which turned a loaded machine into "the scan failed".
+      // Zero-touch OS-level agent scan (c9watch/nexting): which known agent binaries have live processes
+      // right now, with their command lines.
       const fresh = Date.now() - scanCache.at < SCAN_CACHE_MS;
       if (fresh)
         return send(ws, {
@@ -364,8 +350,7 @@ export default function agentsHandlers(ctx) {
       send(ws, { type: "pinned", ids: registry.listPinned() });
     },
     // ── Launch a GUI application (IDEs) ──────────────────────────────────
-    // GUI apps have no PTY to stream, so this only starts the process. The
-    // phone then watches and drives it through the desktop frame stream.
+    // GUI apps have no PTY to stream, so this only starts the process.
     async gui_open(ws, msg) {
       await registry.ready;
       // `path` is a discovered application with no manifest behind it.

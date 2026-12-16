@@ -1,6 +1,5 @@
 // The Windows Event Log is how a machine owner (or an integrity client) reads PocketDesk's decisions
-// without knowing where we keep files. Start and stop must both land, and a machine that refuses the
-// write must not break the daemon.
+// without knowing where we keep files.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";

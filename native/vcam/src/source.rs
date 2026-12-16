@@ -55,10 +55,7 @@ use crate::shm::{DEFAULT_MAPPING_NAME, SharedFrameMapping, bgrx_to_nv12, render_
 /// Active DLL object/lock counter for `DllCanUnloadNow`.
 pub static ACTIVE_OBJECTS: AtomicU32 = AtomicU32::new(0);
 
-/// Merges attributes from `source` into `destination` without deleting the
-/// destination's existing defaults. `IMFAttributes::CopyAllItems` clears the
-/// destination first, which would erase the media source's own attributes when
-/// the activation store is empty.
+// Merges attributes from `source` into `destination` without deleting the destination's existing defaults.
 #[allow(unsafe_code)]
 fn merge_attributes(source: &IMFAttributes, destination: &IMFAttributes) -> windows::core::Result<()> {
     unsafe {
@@ -870,9 +867,7 @@ impl IMFMediaStream_Impl for VcamMediaStream_Impl {
             };
             let sample = allocator.AllocateSample()?;
             let buffer = sample.GetBufferByIndex(0)?;
-            // Requests may arrive much faster than the advertised frame rate,
-            // especially with GPU output. Pace repeated frames against QPC;
-            // never stamp a rapidly generated sample far into the future.
+            // Requests may arrive much faster than the advertised frame rate, especially with GPU output.
             let now = MFGetSystemTime();
             let due = guard.last_sample_time.saturating_add(SAMPLE_DURATION_100NS);
             if now < due {
@@ -1070,9 +1065,7 @@ impl IMFMediaStream2_Impl for VcamMediaStream_Impl {
     }
 }
 
-/// `IMFActivate` implementation returned to Media Foundation for this source.
-/// `MFCreateVirtualCamera` asks the registered class for an activation object;
-/// activation then creates (and caches) the source instance.
+// `IMFActivate` implementation returned to Media Foundation for this source.
 #[implement(IMFActivate)]
 pub struct VcamMediaSourceActivate {
     attrs: IMFAttributes,

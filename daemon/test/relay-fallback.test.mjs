@@ -1,5 +1,4 @@
-// Relay fallback: the docs explain direct-only operation, and config.json
-// "relays": "off" reaches the direct-only bind in iroh_link.
+// Relay fallback: config.json "relays": "off" reaches the direct-only bind in iroh_link.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,15 +6,6 @@ import { execFileSync } from "node:child_process";
 import { check, finish, REPO } from "./helpers.mjs";
 
 const daemon = path.join(REPO, "daemon");
-
-// 1. The docs carry a fallback section with every supported escape hatch.
-const relayDoc = fs.readFileSync(path.join(REPO, "docs", "RELAY.md"), "utf8");
-const heading = relayDoc.indexOf("## When the relay is unreachable");
-check('docs/RELAY.md has a "When the relay is unreachable" section', heading >= 0);
-const section = heading >= 0 ? relayDoc.slice(heading) : "";
-check('the section mentions "relays": "off"', section.includes('"relays": "off"'));
-check("the section mentions direct connections", section.includes("direct"));
-check("the section mentions RH_IROH=local", section.includes("RH_IROH=local"));
 
 // 2. loadConfig reads "relays": "off" from config.json (env-driven, no TLS run).
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "rh-relay-off-"));

@@ -35,8 +35,8 @@ import com.yasha.pocketdesk.WsClient
 val ACCOUNT_AGENTS = setOf("claude", "codex", "gemini", "cursor", "antigravity")
 
 /**
- * Runs [action] once the phone owner proves it is them (fingerprint, face or screen lock), for steps
- * that lose something: logging out, forgetting a saved login. A phone with no screen lock runs it directly.
+ * Runs [action] once the phone owner proves it is them (fingerprint, face or screen lock), for steps that
+ * lose something: logging out, forgetting a saved login.
  */
 fun withOwner(ctx: Context, title: String, action: () -> Unit) {
     if (ctx.getSystemService(KeyguardManager::class.java)?.isDeviceSecure != true) { action(); return }
@@ -49,10 +49,7 @@ fun withOwner(ctx: Context, title: String, action: () -> Unit) {
         })
 }
 
-/**
- * The account an agent is signed in with on the PC and the ones saved there. Switching asks first and
- * keeps the replaced login; forgetting one needs the owner's fingerprint. Tokens stay on the PC.
- */
+/** The account an agent is signed in with on the PC and the ones saved there. */
 @Composable
 fun AccountsSection(ws: WsClient, agent: String, name: String) {
     val ctx = LocalContext.current

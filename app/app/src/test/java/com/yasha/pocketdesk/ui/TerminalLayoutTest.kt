@@ -35,11 +35,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * The terminal at the three widths it meets: a compact phone, a tablet, and a foldable with a
- * hinge. The helper decides the arrangement; these tests pin what is composed and where the
- * boundary lands, so a layout that ignores the width fails by width.
- */
+/** The terminal at the three widths it meets: a compact phone, a tablet, and a foldable with a hinge. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
@@ -58,8 +54,8 @@ class TerminalLayoutTest {
         RuntimeEnvironment.getApplication().getSharedPreferences("terminal-layout", Context.MODE_PRIVATE)
 
     /**
-     * The same chrome, keys and preview the screen draws, so a golden shows the arrangement rather
-     * than only the numbers: the terminal body is the preview's own declared cell.
+     * The same chrome, keys and preview the screen draws, so a golden shows the arrangement rather than
+     * only the numbers: the terminal body is the preview's own declared cell.
      */
     private fun render(width: Dp, foldAt: Dp? = null, fontPx: Int = TerminalFont.DEFAULT_PX) {
         compose.setContent {

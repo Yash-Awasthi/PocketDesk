@@ -1,32 +1,4 @@
-/**
- * Plugin system for PocketDesk daemon.
- *
- * Inspired by deepseek-harness everything-is-a-plugin architecture
- * and claude-code-hermit extension/hook pattern.
- *
- * Plugins are JS files in daemon/src/plugins/ that export a manifest object.
- * Supported hooks: init, start, stop, onConnect, onDisconnect, onMessage, onRefused,
- * onSessionCreated, onSessionExit, onChatCreated, onChatMessage, onProposal,
- * onProposalApproved, onProposalRejected.
- *
- * Lifecycle, in order:
- *   1. discover() imports each file and register()s it; a manifest is validated
- *      and its hooks are wired into the hook cache at that point.
- *   2. init hooks run in registration order (discover does this for you).
- *   3. start hooks run in registration order, after the daemon is listening.
- *   4. event hooks fire for the lifetime of the daemon.
- *   5. stop hooks run in registration order — deliberately not reversed, so a
- *      plugin that starts first also stops first.
- *
- * Every hook is called as `fn.call(manifest, ctx, ...args)`, so `this` is the
- * manifest and plugins can keep per-instance state on it.
- *
- * Hook return values:
- *   undefined        - continue, keep the current payload
- *   { block: true }  - stop delivery, nothing after this hook sees the event
- *   { modify: value } - replace the event payload (the second argument, after
- *                      ctx) for the next plugin and the eventual handler
- */
+/** Plugin system for PocketDesk daemon. */
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -36,11 +8,11 @@ import { pathToFileURL } from "node:url";
  * @property {number} [port]
  * @property {string} [token]
  * @property {string} [dataDir]
+ * /
  */
 
 /**
  * The context every plugin hook receives as its first argument.
- *
  * @typedef {object} PluginContext
  * @property {any} sessions
  * @property {any} chat
@@ -48,6 +20,7 @@ import { pathToFileURL } from "node:url";
  * @property {any} proposals
  * @property {any} broadcast
  * @property {PluginConfig} config
+ * /
  */
 
 /**
@@ -55,11 +28,11 @@ import { pathToFileURL } from "node:url";
  * @param {PluginContext} ctx
  * @param {...any} args
  * @returns {any}
+ * /
  */
 
 /**
  * A plugin module's default export.
- *
  * @typedef {object} PluginManifest
  * @property {string} name
  * @property {string} version
@@ -78,6 +51,7 @@ import { pathToFileURL } from "node:url";
  * @property {PluginHook} [onProposal]
  * @property {PluginHook} [onProposalApproved]
  * @property {PluginHook} [onProposalRejected]
+ * /
  */
 
 /**
@@ -85,6 +59,7 @@ import { pathToFileURL } from "node:url";
  * @property {boolean} valid
  * @property {PluginManifest} [plugin]
  * @property {string} [error]
+ * /
  */
 
 const VALID_HOOKS = new Set([
@@ -106,11 +81,10 @@ const VALID_HOOKS = new Set([
 
 /**
  * Validate a plugin manifest.
- * Returns { valid: true, plugin } or { valid: false, error }.
- *
  * @param {any} manifest
  * @param {string} filePath
  * @returns {ValidationResult}
+ * /
  */
 function validateManifest(manifest, filePath) {
   if (!manifest || typeof manifest !== "object") {
@@ -141,9 +115,9 @@ function validateManifest(manifest, filePath) {
 
 /**
  * Create a plugin manager.
- *
  * @param {PluginContext} ctx - Context passed to all plugin hooks:
- *   ctx.sessions, ctx.chat, ctx.registry, ctx.proposals, ctx.broadcast, ctx.config
+ * ctx.sessions, ctx.chat, ctx.registry, ctx.proposals, ctx.broadcast, ctx.config
+ * /
  */
 export function createPluginManager(ctx) {
   /** @type {Array<{ manifest: PluginManifest, filePath: string }>} */
@@ -153,12 +127,10 @@ export function createPluginManager(ctx) {
 
   /**
    * Validate and register one manifest, wiring its hooks into the hook cache.
-   * Registration order is the order hooks will run in.
-   * Call initAll() afterwards to run init hooks.
-   *
    * @param {any} manifest
    * @param {string} filePath
    * @returns {ValidationResult}
+   * /
    */
   function register(manifest, filePath) {
     const result = validateManifest(manifest, filePath);
@@ -176,9 +148,7 @@ export function createPluginManager(ctx) {
     return result;
   }
 
-  /**
-   * Run init hooks in registration order.
-   */
+  /** Run init hooks in registration order. */
   async function initAll() {
     for (const p of plugins) {
       if (p.manifest.init) {
@@ -191,9 +161,7 @@ export function createPluginManager(ctx) {
     }
   }
 
-  /**
-   * Discover, register and initialize all plugins from a directory.
-   */
+  /** Discover, register and initialize all plugins from a directory. */
   async function discover(pluginDir) {
     if (!fs.existsSync(pluginDir)) return;
 
@@ -220,10 +188,7 @@ export function createPluginManager(ctx) {
     await initAll();
   }
 
-  /**
-   * Call all hooks for a given event.
-   * Returns { blocked: boolean, msg: object|null } — blocked if any plugin returned { block: true }.
-   */
+  /** Call all hooks for a given event. */
   async function callHook(hookName, ...args) {
     const hooks = hookCache[hookName];
     if (!hooks || hooks.length === 0) return { blocked: false, msg: null };
@@ -248,9 +213,7 @@ export function createPluginManager(ctx) {
     return { blocked: false, msg: currentMsg };
   }
 
-  /**
-   * Call start hooks (after daemon is listening), in registration order.
-   */
+  /** Call start hooks (after daemon is listening), in registration order. */
   async function startAll() {
     for (const p of plugins) {
       if (p.manifest.start) {
@@ -263,9 +226,7 @@ export function createPluginManager(ctx) {
     }
   }
 
-  /**
-   * Call stop hooks (graceful shutdown), in registration order — not reversed.
-   */
+  /** Call stop hooks (graceful shutdown), in registration order — not reversed. */
   async function stopAll() {
     for (const p of plugins) {
       if (p.manifest.stop) {
@@ -278,9 +239,7 @@ export function createPluginManager(ctx) {
     }
   }
 
-  /**
-   * List loaded plugins.
-   */
+  /** List loaded plugins. */
   function list() {
     return plugins.map((p) => ({
       name: p.manifest.name,
@@ -294,9 +253,9 @@ export function createPluginManager(ctx) {
 
 /**
  * Mock context for tests and examples: no daemon, no filesystem.
- *
  * @param {any} [overrides]
  * @returns {PluginContext}
+ * /
  */
 function mockContext(overrides) {
   const config = { port: 8765, token: "test-token", dataDir: ".pocketdesk-test" };
@@ -313,24 +272,21 @@ function mockContext(overrides) {
 }
 
 /**
- * Build a plugin manager around a mock context so hooks can be exercised
- * without a running daemon or any filesystem access.
- *
- * Every init/start/stop/call is recorded on `events` as { hook, args }, in
- * order, so lifecycle tests can assert what ran and in which order.
- *
+ * Build a plugin manager around a mock context so hooks can be exercised without a running daemon or any
+ * filesystem access.
  * @param {PluginManifest | PluginManifest[]} pluginOrArray
  * @param {any} [ctxOverrides] - shallow overrides for the mock ctx; `config` is merged.
  * @returns {{
- *   ctx: PluginContext,
- *   manager: ReturnType<typeof createPluginManager>,
- *   events: Array<{ hook: string, args: any[] }>,
- *   init: () => Promise<void>,
- *   start: () => Promise<void>,
- *   stop: () => Promise<void>,
- *   call: (hook: string, ...args: any[]) => Promise<{ blocked: boolean, msg: any }>,
- *   list: () => Array<{ name: string, version: string, hooks: string[] }>,
+ * ctx: PluginContext,
+ * manager: ReturnType<typeof createPluginManager>,
+ * events: Array<{ hook: string, args: any[] }>,
+ * init: () => Promise<void>,
+ * start: () => Promise<void>,
+ * stop: () => Promise<void>,
+ * call: (hook: string, ...args: any[]) => Promise<{ blocked: boolean, msg: any }>,
+ * list: () => Array<{ name: string, version: string, hooks: string[] }>,
  * }}
+ * /
  */
 export function createTestHarness(pluginOrArray, ctxOverrides) {
   const ctx = mockContext(ctxOverrides);

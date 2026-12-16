@@ -1,12 +1,4 @@
-/**
- * Prompt Queue — queued follow-ups for busy chats.
- *
- * Absorbed from 1code / ccpocket / oc-remote (queue the next prompt while the
- * agent is still working; drain automatically when the turn finishes).
- *
- * Server-side state so the phone can enqueue and walk away: when the chat's
- * state returns to "idle", the next queued prompt is sent automatically.
- */
+/** Prompt Queue — queued follow-ups for busy chats. */
 
 const MAX_PER_CHAT = 50;
 

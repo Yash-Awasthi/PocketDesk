@@ -61,7 +61,7 @@ jobs:
       - name: Run test suite
         run: npm test
       # Measurement row: print the number on an ordinary runner with nothing warmed up. The
-      # script gates on the worst of five starts (median is printed too); see docs/COLD-START.md.
+      # script gates on the worst of five starts (median is printed too).
       - name: Cold start (five runs, worst under 400 ms)
         run: node scripts/measure-startup.mjs
         # The budget row (cold start under 400 ms on a mid PC) is still open: print the number

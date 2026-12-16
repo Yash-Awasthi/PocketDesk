@@ -1,6 +1,5 @@
-// `pocketdesk --status` is the first thing a person (or an invigilator) reads before handing the PC
-// over, so every line has to come from a measurement: the task that is really registered, the ports
-// that are really configured, the folder that is really used.
+// `pocketdesk --status` is the first thing a person (or an invigilator) reads before handing the PC over,
+// so every line has to come from a measurement: the task that is really registered, the ports that are...
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { REPO, check, finish, makeTmp, startDaemon } from "./helpers.mjs";

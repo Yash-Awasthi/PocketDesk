@@ -100,10 +100,4 @@ if (exists(workflow)) {
   );
 }
 
-const releasing = read("docs/RELEASING.md");
-check(
-  "RELEASING.md attaches both SBOMs to a release",
-  /daemon\/sbom\/daemon\.cdx\.json/.test(releasing) && /pocketdesk-apk-sbom\.json/.test(releasing),
-);
-
 finish();

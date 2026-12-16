@@ -72,9 +72,7 @@ export function loadConfig() {
       console.warn("[pocketdesk] run `npm run setup-tls` to fix this.");
     }
   }
-  // iroh: reach this PC by key from any network. RH_IROH=0 disables; RH_IROH=local
-  // or config.json "relays": "off" keeps it direct-only; RH_IROH_RELAYS takes
-  // comma-separated relay URLs.
+  // iroh: reach this PC by key from any network.
   const irohEnv = process.env.RH_IROH;
   const relaysCfg = cfg.iroh?.relays;
   cfg.iroh = {

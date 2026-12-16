@@ -31,14 +31,7 @@ export function failureNames() {
   return failures.join("; ");
 }
 
-/**
- * Resolve once the daemon answers `GET /health` on [port], or throw after [timeoutMs].
- *
- * The "registry scanned" banner on stdout is not enough on its own: the daemon prints it
- * before every listener is up, so a test that connects on the banner alone still races the
- * socket (measured 2026-11-24: 5 of 113 tests failed on a cold cache for exactly this reason).
- * `/health` is only served by a listening server, so it is the readiness signal.
- */
+/** Resolve once the daemon answers `GET /health` on [port], or throw after [timeoutMs]. */
 export async function waitForHealth(port, timeoutMs = 60_000) {
   const res = await waitForUrl(`http://127.0.0.1:${port}/health`, (r) => r.ok, timeoutMs);
   const body = await res.json();
@@ -46,12 +39,7 @@ export async function waitForHealth(port, timeoutMs = 60_000) {
   return body;
 }
 
-/**
- * Resolve with the first response that satisfies [ok], polling every 100 ms until [timeoutMs].
- *
- * Used where `/health` is not the readiness signal: a daemon with TLS on its main port serves
- * plain HTTP only on the loopback page port, so `local-page` waits on that page instead.
- */
+/** Resolve with the first response that satisfies [ok], polling every 100 ms until [timeoutMs]. */
 export async function waitForUrl(url, ok = (r) => r.ok, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   let last;
@@ -68,10 +56,7 @@ export async function waitForUrl(url, ok = (r) => r.ok, timeoutMs = 60_000) {
   throw new Error(`no answer from ${url}: ${last?.message}`);
 }
 
-/**
- * Create a tmp dir pre-seeded with a "node" terminal-harness manifest, as
- * every e2e test needs. Caller must rmSync it when done.
- */
+/** Create a tmp dir pre-seeded with a "node" terminal-harness manifest, as every e2e test needs. */
 export function makeTmp(prefix) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   fs.writeFileSync(
@@ -93,10 +78,7 @@ for (const sig of ["exit", "SIGINT", "SIGTERM"]) {
   });
 }
 
-/**
- * Spawn a daemon on the given ports. `opts.env` overrides defaults.
- * Returns the child with a `.ready` promise (resolves on "registry scanned").
- */
+/** Spawn a daemon on the given ports. */
 export function startDaemon(port, cliPort, opts = {}) {
   const env = {
     ...process.env,
@@ -139,9 +121,8 @@ export function startDaemon(port, cliPort, opts = {}) {
 }
 
 /**
- * Kill all spawned daemons gracefully (SIGTERM lets the daemon's exit handler
- * reap pty children — a SIGKILL leaves them holding tmp dirs on Windows),
- * wait for reaping, and remove a tmp dir best-effort.
+ * Kill all spawned daemons gracefully (SIGTERM lets the daemon's exit handler reap pty children — a
+ * SIGKILL leaves them holding tmp dirs on Windows), wait for reaping, and remove a tmp dir best-effort.
  */
 export async function teardown(tmp) {
   for (const c of children) {
@@ -157,11 +138,7 @@ export async function teardown(tmp) {
   }
 }
 
-/**
- * Authenticated WS client. `next(pred)` resolves the first matching message
- * received *after* the last send (stale log entries can't satisfy waiters);
- * falls back to a latest-first scan of the post-`since` log.
- */
+/** Authenticated WS client. */
 export function connect(port, token = "testtoken") {
   return connectRaw(`ws://localhost:${port}/ws`, token);
 }

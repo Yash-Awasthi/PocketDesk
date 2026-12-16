@@ -1,9 +1,4 @@
 // Keeps typecheck-allowlist.json honest.
-//
-// The allowlist only pays for itself if it shrinks: an entry that is stale (its file is clean or
-// gone) hides nothing and must be dropped, and the cap must match the entry count so growing the
-// list is a deliberate edit, not a side effect. scripts/typecheck.mjs does the actual type-check
-// and enforces the same rules; this test pins the file's shape and runs the gate once.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

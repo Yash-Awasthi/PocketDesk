@@ -1,17 +1,7 @@
 #!/usr/bin/env node
 /**
- * Frame pacing: frames per wall-clock second each daemon encoder actually
- * delivers on this machine, idle and with half or all cores spinning.
- *
- * Frames are counted from the FLV tags on ffmpeg's stdout, not from its
- * `-progress` counter. The counter can freeze for seconds under CPU starvation
- * while the encoded bytes keep coming, which made a stalled encoder look fine.
- * Here a frame counts when the last byte of its tag reaches the reader; a tag
- * still stuck in the pipe at the window end is a drop for a live stream.
- *
- *   node scripts/frame-pacing.mjs [--seconds 10] [--warmup 3]
- *     [--loads idle,half,full] [--source ddagrab|testsrc] [--preset balanced]
- *     [--only h264_nvenc] [--json out.json] [--md out.md]
+ * Frame pacing: frames per wall-clock second each daemon encoder actually delivers on this machine, idle
+ * and with half or all cores spinning.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -150,10 +140,8 @@ function probe(enc, p, ffmpeg) {
 }
 
 /**
- * FLV: a 9-byte header and its 4-byte PreviousTagSize, then tags of
- * [type u8][data size u24][ts low u24][ts ext u8][stream id u24], the body,
- * and a 4-byte PreviousTagSize. Type 9 is video. Feeds each completed video
- * tag's arrival time to onVideo; tags split across chunks are buffered.
+ * FLV: a 9-byte header and its 4-byte PreviousTagSize, then tags of [type u8][data size u24][ts low
+ * u24][ts ext u8][stream id u24], the body, and a 4-byte PreviousTagSize.
  */
 function flvScanner(onVideo) {
   let buf = Buffer.alloc(0);
@@ -391,9 +379,8 @@ async function main() {
     }
   }
   process.stderr.write(`${usable.length} of ${list.length} encoder(s) usable\n`);
-  // Interleaved, and repeat-by-repeat: every encoder meets the same background load inside a
-  // repeat, and each idle run sits next to the loaded run it is compared with, so a build that
-  // starts mid-sweep lands on both.
+  // Interleaved, and repeat-by-repeat: every encoder meets the same background load inside a repeat, and
+  // each idle run sits next to the loaded run it is compared with, so a build that starts mid-sweep...
   const all = new Map(usable.map((enc) => [enc, new Map(loads.map((l) => [l, []]))]));
   for (let i = 0; i < opt.repeat; i++) {
     for (const loadName of loads) {

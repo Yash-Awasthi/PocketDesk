@@ -22,14 +22,8 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Off-LAN transport over iroh: the phone dials the PC by the key in its pairing
- * ticket, over a hole-punched direct QUIC path or an end-to-end encrypted relay.
- *
- * Mirrors the daemon's `iroh_link.js`: one bidirectional stream carries control
- * messages as u32 length + UTF-8 JSON; desktop video arrives as one
- * unidirectional stream per GOP (a u32 GOP number, then packets), and a newer
- * stream makes older ones obsolete. Read progress goes back as `video_ack`.
- * A shared phone screen goes up the same way in the other direction.
+ * Off-LAN transport over iroh: the phone dials the PC by the key in its pairing ticket, over a
+ * hole-punched direct QUIC path or an end-to-end encrypted relay.
  */
 class IrohLink(
     private val ticket: String,
@@ -90,8 +84,8 @@ class IrohLink(
     val uploadBacklog = java.util.concurrent.atomic.AtomicLong()
 
     /**
-     * One phone-screen packet [slot * 4 + kind, ...annexB] to the PC, the way the daemon sends its desktop:
-     * per slot, a keyframe opens a new uni stream (u32 GOP number, then the held config), deltas follow it.
+     * One phone-screen packet [slot * 4 + kind, ...annexB] to the PC, the way the daemon sends its
+     * desktop: per slot, a keyframe opens a new uni stream (u32 GOP number, then the held config),...
      */
     fun sendVideo(pkt: ByteArray): Boolean {
         if (closed.get()) return false
@@ -174,10 +168,7 @@ class IrohLink(
         onClosed(code, reason)
     }
 
-    /**
-     * Endpoints share one persisted secret, so the PC always sees the same device key.
-     * The phone uses the PC's own relay: with a self-hosted relay nothing reaches n0.
-     */
+    /** Endpoints share one persisted secret, so the PC always sees the same device key. */
     object Node {
         private val eps = HashMap<String, Endpoint>()
         private val lock = Mutex()

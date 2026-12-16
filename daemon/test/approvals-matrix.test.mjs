@@ -1,6 +1,5 @@
-// Approval decisions for command, file write and diff requests: each one denied,
-// allowed, and allow-all-for-session, driven through the real tool_approval.request path.
-// No daemon, no WS: a fake broadcast collects the proposals the phone would see.
+// Approval decisions for command, file write and diff requests: each one denied, allowed, and
+// allow-all-for-session, driven through the real tool_approval.request path.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

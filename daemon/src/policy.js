@@ -1,15 +1,11 @@
-// Machine policy: the machine owner's kill switch, read before any remote sense starts. The keys live
-// in HKLM\SOFTWARE\PocketDesk\Policy, with C:\ProgramData\PocketDesk\policy.json as the console's copy.
-// A key set to 0 in either store disables its feature; an unset key leaves the feature on, so a
-// machine with no policy behaves exactly as before. Reads are cheap (one `reg query` per key, cached
-// for a second) because the check sits in front of every message.
+// Machine policy: the machine owner's kill switch, read before any remote sense starts.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { writeFileAtomic } from "./atomic_write.js";
 import { isElevated } from "./status.js";
 
-/** The four keys the published contract names (docs/SETUP-PC.md). */
+/** The four policy keys. */
 export const POLICY_KEYS = Object.freeze([
   "AllowRemoteControl",
   "AllowWebcam",
@@ -45,10 +41,7 @@ function dword(raw) {
   return undefined;
 }
 
-/**
- * One value from the registry, or undefined when it is absent. Exported for the store test: the
- * parse is the part that can be wrong, and `reg query` prints a table a human reads, not JSON.
- */
+/** One value from the registry, or undefined when it is absent. */
 export function parseRegQuery(output, name) {
   const re = new RegExp(`^\\s*${name}\\s+REG_(?:DWORD|S Z|SZ|EXPAND_SZ)\\s+(.+?)\\s*$`, "im");
   const m = re.exec(String(output || ""));
@@ -93,8 +86,8 @@ export function jsonValues(file = jsonPath()) {
 }
 
 /**
- * Every key's effective state: the stricter of the two stores wins, so an owner who set either
- * copy to 0 is obeyed. `source` names where that 0 came from, for the refusal message.
+ * Every key's effective state: the stricter of the two stores wins, so an owner who set either copy to 0
+ * is obeyed.
  */
 export function policyState() {
   const reg = registryValues();
@@ -224,10 +217,7 @@ export function policyKeysFor(type) {
   return keys;
 }
 
-/**
- * The refusal for one message, or null. The first disabled key wins, so a message covered by two
- * keys (an adb clipboard write) is refused by either, and the message names both the key and the store.
- */
+/** The refusal for one message, or null. */
 export function refusalFor(type, state = currentPolicy()) {
   for (const key of policyKeysFor(type)) {
     const s = state[key];

@@ -1,12 +1,5 @@
-// Release-path gate: a pre-release toolchain or dependency may only be pinned on
-// purpose, and the reason has to sit next to the pin. This walks the two files that
-// decide what users actually install — the Android toolchain pins and the daemon's
-// npm manifest — and fails any pre-release entry that carries no note.
-//
-//   libs.versions.toml  -> `# prerelease: <why>` on the pin line or the line above it
-//   package.json        -> a top-level "prerelease": { "<dep>": "<why>" } entry
-//
-// M1.4.3 in plan.md.
+// Release-path gate: a pre-release toolchain or dependency may only be pinned on purpose, and the reason
+// has to sit next to the pin.
 import fs from "node:fs";
 import path from "node:path";
 import { REPO, check, finish } from "./helpers.mjs";

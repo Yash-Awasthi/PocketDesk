@@ -1,21 +1,4 @@
-/**
- * clippy bridge — PocketDesk side of the clippy keystroke recorder.
- *
- * clippy.exe (built from ../clippy/clippy.cs) runs as an elevated scheduled task
- * with a low-level keyboard hook. On Ctrl+C it overwrites clippy_capture.json with the
- * latest snapshot (foreground window title, system clipboard text and the typed buffer
- * since the previous Ctrl+C) and rewrites clippy_history.json with the last 20 captures.
- * The UI shows that same tail.
- *
- * Everything happens in the daemon. The browser toggle sends clippy_start /
- * clippy_stop; the daemon installs clippy as a HighestAvailable scheduled task
- * (one UAC prompt) so its hook sees elevated windows too, then starts/stops it
- * through the task. Captured Ctrl+C text is pushed to connected clients as a
- * clippy_copy event, and clippy_paste_last sets the system clipboard +
- * simulates Ctrl+V so Ctrl+V outside the game pastes what was copied inside.
- *
- * Windows only. clippy.exe must live next to this module (daemon/clippy/clippy.exe).
- */
+/** clippy bridge — PocketDesk side of the clippy keystroke recorder. */
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
@@ -50,9 +33,7 @@ let cachedDir = null;
 
 /**
  * Where clippy stores its data: the path in clippy_dir.txt beside the exe when it is set and usable,
- * otherwise one folder per user, then the exe's own folder, then that per-user folder whatever
- * happens. clippy.cs applies the same rules, so a checkout and an installed copy share one place
- * and nothing is written into a program folder or a git worktree by default.
+ * otherwise one folder per user, then the exe's own folder, then that per-user folder whatever happens.
  */
 function dataDir() {
   if (cachedDir) return cachedDir;
@@ -81,8 +62,8 @@ function readJson(file) {
 }
 
 /**
- * History is newline-delimited JSON (one capture per line) and append-only, so only its tail is
- * read: a long session log must not be loaded whole on every status request.
+ * History is newline-delimited JSON (one capture per line) and append-only, so only its tail is read: a
+ * long session log must not be loaded whole on every status request.
  */
 function readHistory(file, limit = 20) {
   try {
@@ -142,10 +123,7 @@ export class Clippy {
     return dataDir();
   }
 
-  /**
-   * Point clippy at a new data directory (persisted in clippy_dir.txt beside the exe).
-   * Empty string resets to the exe's own folder. The path must be absolute and writable.
-   */
+  /** Point clippy at a new data directory (persisted in clippy_dir.txt beside the exe). */
   async setDir(dir) {
     const raw = String(dir ?? "").trim();
     if (raw && !path.isAbsolute(raw))
@@ -187,10 +165,7 @@ export class Clippy {
     return this._taskXml().includes("<Task ");
   }
 
-  /**
-   * Is clippy.exe actually running? The in-memory flag only knows about this daemon run, while the
-   * task outlives it, so the process table is the source of truth (tasklist output is not localized).
-   */
+  /** Is clippy.exe actually running? */
   _processRunning() {
     try {
       const out = execFileSync("tasklist.exe", ["/FI", "IMAGENAME eq clippy.exe", "/FO", "CSV", "/NH"], {
@@ -362,11 +337,7 @@ export class Clippy {
     };
   }
 
-  /**
-   * Daemon shutdown: stop watching, but leave the recorder alone. It is an on-demand scheduled task
-   * at the interactive session, so "running" survives a daemon restart instead of silently turning
-   * off every time PocketDesk restarts; stopping it is the Stop switch (or clippy --stop).
-   */
+  /** Daemon shutdown: stop watching, but leave the recorder alone. */
   dispose() {
     this._stopWatch();
     this.running = false;

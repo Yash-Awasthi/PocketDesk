@@ -27,10 +27,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-/// The mapping the camera and the app share. The camera's media source runs
-/// inside Windows' Frame Server service, in another session than the app, so
-/// it has to be in the global namespace: the service creates it (only
-/// services may create global objects) and the signed-in user's app opens it.
+// The mapping the camera and the app share.
 pub const DEFAULT_MAPPING_NAME: &str = "Global\\PocketDeskVcamFrame_v2";
 /// The same mapping in the caller's own session, when the global one can't be
 /// created (the media source running in-process, as in tests).
@@ -39,9 +36,8 @@ pub const LOCAL_MAPPING_NAME: &str = "Local\\PocketDeskVcamFrame_v2";
 #[cfg(windows)]
 pub const MAPPING_NAME: PCWSTR = w!("Local\\PocketDeskVirtualCamera_v2");
 
-/// Who may use the global mapping: the system, the Frame Server's
-/// LocalService account and administrators fully, signed-in (interactive)
-/// users read and write (the app), nobody else.
+// Who may use the global mapping: the system, the Frame Server's LocalService account and administrators
+// fully, signed-in (interactive) users read and write (the app), nobody else.
 #[cfg(windows)]
 const GLOBAL_SDDL: PCWSTR = w!("D:P(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;BA)(A;;GRGW;;;IU)");
 
@@ -245,9 +241,8 @@ impl SharedFrameMapping {
             lpSecurityDescriptor: sd.0,
             bInheritHandle: false.into(),
         };
-        // SAFETY: `CreateFileMappingW` with `INVALID_HANDLE_VALUE` creates or opens
-        // a pagefile-backed named mapping of `TOTAL_MAPPING_BYTES` bytes; `attrs`
-        // and the descriptor it points to outlive the call.
+        // SAFETY: `CreateFileMappingW` with `INVALID_HANDLE_VALUE` creates or opens a pagefile-backed
+        // named mapping of `TOTAL_MAPPING_BYTES` bytes; `attrs` and the descriptor it points to outlive...
         let handle = unsafe {
             let handle = CreateFileMappingW(
                 INVALID_HANDLE_VALUE,
@@ -472,9 +467,7 @@ impl SharedFrameMapping {
         h.seq.store(odd.wrapping_add(1), Ordering::Release);
     }
 
-    /// Writes a decoded top-down BGRX frame into the shared mapping.
-    /// If `width > MAX_WIDTH` or `height > MAX_HEIGHT`, scales down to fit
-    /// `3840x2160`. Optionally mirrors horizontally when `mirror` is true.
+    // Writes a decoded top-down BGRX frame into the shared mapping.
     #[allow(unsafe_code)]
     pub fn write_frame(
         &self,
@@ -518,11 +511,7 @@ impl SharedFrameMapping {
         h.seq.store(odd.wrapping_add(1), Ordering::Release);
     }
 
-    /// Reads the latest frame into `out_bgrx` (`out_width * out_height * 4` bytes).
-    /// Returns `(true, timestamp_us)` when a live frame was read, or
-    /// `(false, 0)` when idle (in which case `out_bgrx` is filled with the
-    /// placeholder frame). While the writer is busy, repeats the last complete
-    /// live frame at the same output dimensions instead of flashing the idle card.
+    // Reads the latest frame into `out_bgrx` (`out_width * out_height * 4` bytes).
     #[allow(unsafe_code)]
     pub fn read_bgrx(&self, out_width: u32, out_height: u32, out_bgrx: &mut [u8]) -> (bool, u64) {
         let needed = (out_width as usize) * (out_height as usize) * 4;
@@ -650,9 +639,8 @@ fn scale_or_mirror_bgrx(
     }
 }
 
-/// Scales `src` (`src_w x src_h`) into `dst` (`dst_w x dst_h`) preserving aspect
-/// ratio with dark pillarbox/letterbox bars when aspect ratios differ (e.g.
-/// portrait phone camera in a 16:9 webcam frame).
+// Scales `src` (`src_w x src_h`) into `dst` (`dst_w x dst_h`) preserving aspect ratio with dark
+// pillarbox/letterbox bars when aspect ratios differ (e.g.
 pub fn fit_bgrx_aspect(src: &[u8], src_w: u32, src_h: u32, dst: &mut [u8], dst_w: u32, dst_h: u32) {
     let sw = src_w as usize;
     let sh = src_h as usize;

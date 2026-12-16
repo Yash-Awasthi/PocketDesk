@@ -1,16 +1,7 @@
 #!/usr/bin/env node
 /**
- * Transport bench: encodes a fixed test pattern with the desktop encoder settings
- * and measures what a viewer on this machine receives over ws or iroh.
- *
- *   node scripts/transport-bench.mjs --transport ws|iroh-single|iroh-gop
- *     [--secs 30] [--preset balanced] [--gop 60] [--encoder h264_nvenc]
- *     [--relay http://localhost:3340 | --relay n0] [--dump out.h264]
- *
- * ws and iroh-single mirror production: an infinite GOP, and an ffmpeg restart
- * when the viewer falls 1.5 MB behind. iroh-gop sends each GOP on its own QUIC
- * stream, resets a GOP the viewer can no longer use, and never restarts ffmpeg.
- * Packet loss and lag come from clumsy, run separately. Prints one JSON line.
+ * Transport bench: encodes a fixed test pattern with the desktop encoder settings and measures what a
+ * viewer on this machine receives over ws or iroh.
  */
 import { spawn, fork } from "node:child_process";
 import fs from "node:fs";

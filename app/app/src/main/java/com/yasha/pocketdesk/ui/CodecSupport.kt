@@ -10,11 +10,7 @@ internal fun codecMime(codec: String): String = when (codec) {
     else -> MediaFormat.MIMETYPE_VIDEO_AVC
 }
 
-/**
- * Codecs this device can hardware-decode, best first, for the daemon to choose among. H.264 is
- * always included as the floor; HEVC and AV1 only when a decoder for them exists. A software-only
- * AV1 decoder (common below flagships) is left out: it cannot keep up with a live screen.
- */
+/** Codecs this device can hardware-decode, best first, for the daemon to choose among. */
 internal fun decodableCodecs(): List<String> {
     val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
     fun hardwareDecoders(mime: String): List<String> = list.codecInfos.filter { info ->
@@ -29,10 +25,7 @@ internal fun decodableCodecs(): List<String> {
     )
 }
 
-/**
- * What to offer the daemon. AV1 is withheld on MediaTek: under a live desktop stream its video
- * co-processor firmware hangs and the kernel panics (vcp_excep.c BUG, seen on MT6989), rebooting the phone.
- */
+/** What to offer the daemon. */
 internal fun offeredCodecs(av1Decoders: List<String>, hevc: Boolean, soc: String?): List<String> = buildList {
     if (av1Decoders.isNotEmpty() && !isMediaTek(av1Decoders, soc)) add("av1")
     if (hevc) add("hevc")

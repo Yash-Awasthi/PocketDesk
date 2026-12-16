@@ -1,14 +1,12 @@
 /**
  * Mentions — @file mention expansion in prompts.
- *
- * Absorbed from hermes-android / mobvibe / agent-tmux-web (attach context into
- * the prompt by mentioning it): before a prompt reaches the agent, every
  * @path token that resolves to an existing plain file on the PC is replaced by
  * an inlined fenced block with the file's content, so the phone can reference
  * PC-side files without uploading them.
  *
  * Security: only plain files are read; size is capped per mention and in
  * total; unmatched tokens pass through untouched.
+ * /
  */
 
 import fs from "node:fs";
@@ -27,10 +25,7 @@ function expandToken(raw) {
   return path.resolve(p);
 }
 
-/**
- * Expand @mentions in `text`. cwd anchors relative paths (defaults to home).
- * Returns { text: expanded, mentions: [{ token, path, ok, bytes }] }.
- */
+/** Expand @mentions in `text`. */
 export function expand(text, cwd) {
   const base = cwd && String(cwd).trim() ? path.resolve(String(cwd)) : os.homedir();
   const found = [...String(text ?? "").matchAll(MENTION_RE)].map((m) => m[1]).slice(0, MAX_MENTIONS);

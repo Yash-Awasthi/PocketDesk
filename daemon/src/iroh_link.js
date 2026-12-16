@@ -1,18 +1,4 @@
-/**
- * iroh transport: a phone dials this PC by its public key from any network.
- * iroh hole-punches a direct QUIC path and falls back to an end-to-end
- * encrypted relay, so no VPN, port forward or inbound rule is needed.
- *
- * Each connection is wrapped as a ws-like socket and handed to the same
- * connection handler as /ws, so auth, handlers and broadcast are shared.
- *
- * Wire (ALPN pocketdesk/1): the client opens one bidirectional stream for
- * control; each message both ways is a u32 length then UTF-8 JSON. The daemon
- * sends desktop video as one unidirectional stream per GOP: a u32 GOP number,
- * then each packet as a u32 length and [kind, ...annexB]. A newer GOP stream
- * supersedes older ones. The viewer acks {g, f} (GOP, packets read) over control.
- * A sharing phone uploads its screen the same way, in the other direction.
- */
+/** iroh transport: a phone dials this PC by its public key from any network. */
 import fs from "node:fs";
 import path from "node:path";
 import { EventEmitter } from "node:events";
@@ -30,11 +16,7 @@ const KIND_CONFIG = 0,
 // The binding drops an endpoint JS no longer references, and every connection with it.
 const live = new Set();
 
-/**
- * Binds the endpoint, or resolves null when the optional binding is missing.
- * `relays`: "off" for direct-only, a list of relay URLs for self-hosted relays
- * (no n0 service is contacted), or empty for n0's public relays and discovery.
- */
+/** Binds the endpoint, or resolves null when the optional binding is missing. */
 export async function startIroh({ dir, relays, onConnection }) {
   let iroh;
   try {
@@ -164,8 +146,8 @@ function streamWriter(stream) {
 }
 
 /**
- * The dialling side, shaped like a ws client: "open", "message" (data, isBinary), "close" (code,
- * reason) and "error". Control comes on the one bidirectional stream, video one GOP stream at a time.
+ * The dialling side, shaped like a ws client: "open", "message" (data, isBinary), "close" (code, reason)
+ * and "error".
  */
 export class IrohClient extends EventEmitter {
   constructor(ep, EndpointTicket, ticket, pin) {
@@ -299,8 +281,8 @@ export class IrohSocket extends EventEmitter {
   }
 
   /**
-   * How long the oldest packet the viewer has not read yet has been in flight,
-   * including what QUIC and the relay buffer out of the daemon's sight. 0 without acks.
+   * How long the oldest packet the viewer has not read yet has been in flight, including what QUIC and the
+   * relay buffer out of the daemon's sight.
    */
   lagMs(now = Date.now()) {
     if (!this._ack) return 0;
@@ -347,10 +329,7 @@ export class IrohSocket extends EventEmitter {
     this._ctl.write(frame(Buffer.isBuffer(data) ? data : Buffer.from(String(data))));
   }
 
-  /**
-   * Queues one desktop video packet. Returns false when the viewer fell too far
-   * behind and the current GOP was dropped: the link is slower than the stream.
-   */
+  /** Queues one desktop video packet. */
   sendVideo(kind, data) {
     if (this.readyState !== 1) return true;
     const pkt = Buffer.allocUnsafe(1 + data.length);
@@ -363,10 +342,8 @@ export class IrohSocket extends EventEmitter {
     if (kind === KIND_KEY) {
       const prev = this._gop;
       this._gop = null;
-      // An unfinished GOP is useless once a newer keyframe exists, and a link that cannot
-      // finish one GOP before the next is slower than the stream.
-      // A few trailing frames still queued is normal; a GOP's worth is not. A stale viewer
-      // gets the old GOP reset too, which also drops what QUIC still holds for it.
+      // An unfinished GOP is useless once a newer keyframe exists, and a link that cannot finish one GOP
+      // before the next is slower than the stream.
       const late = this.lagMs() > LATE_MS;
       const behind = !!prev && !prev.dead && (prev.queued > BEHIND_BYTES || late);
       if (prev) {

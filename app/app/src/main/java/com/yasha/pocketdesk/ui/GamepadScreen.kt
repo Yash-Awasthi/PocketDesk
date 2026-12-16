@@ -61,8 +61,8 @@ internal object XBtn {
 internal fun stickAxis(v: Float, invert: Boolean = false) = ((if (invert) -v else v).coerceIn(-1f, 1f) * 32767).roundToInt()
 
 /**
- * The phone as an Xbox controller for the PC: games see a real one (through the ViGEmBus driver on
- * the PC). Hold the phone sideways; every control takes its own finger.
+ * The phone as an Xbox controller for the PC: games see a real one (through the ViGEmBus driver on the
+ * PC).
  */
 @Composable
 fun GamepadScreen(ws: WsClient, onClose: () -> Unit) {

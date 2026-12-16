@@ -1,9 +1,4 @@
-/**
- * Desktop control tests — the real frame source for the rd_/desktop surface.
- * On Windows: capture produces a real JPEG (sanity-checked header), input
- * helpers respond ok, streaming starts and stops. On macOS: the helper answers even without
- * a Screen Recording grant. On Linux: every command degrades with unsupported_platform.
- */
+/** Desktop control tests — the real frame source for the rd_/desktop surface. */
 import { check, failureCount, makeTmp, openAndHello, startDaemon, teardown, REPO } from "./helpers.mjs";
 
 import { execFileSync } from "node:child_process";
@@ -150,8 +145,6 @@ async function main() {
     check("input that lands sends no reply", ik === null);
 
     // A point given as a fraction of the picture comes back from the PC pointer as the same fraction.
-    // Park the pointer elsewhere first: the cursor watcher only emits on a change, so a repeat run
-    // that left it on the target would otherwise see no event.
     c.send({ type: "desktop_monitors" });
     await c.next((m) => m.type === "desktop_monitors", 20000);
     c.send({ type: "desktop_mouse", fx: 0.05, fy: 0.05 });

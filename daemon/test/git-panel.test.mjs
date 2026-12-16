@@ -1,6 +1,5 @@
-// Gated git panel mutations: stage/unstage/commit/branch create only touch the repo
-// after the phone approves, and cheap mistakes never reach the phone at all.
-// No daemon, no WS: a fake broadcast collects the proposals the phone would see.
+// Gated git panel mutations: stage/unstage/commit/branch create only touch the repo after the phone
+// approves, and cheap mistakes never reach the phone at all.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

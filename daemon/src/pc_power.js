@@ -29,11 +29,7 @@ export function command(action, platform = process.platform) {
   return COMMANDS[platform]?.[action] || null;
 }
 
-/**
- * Resolves { ok, error? }. RH_POWER_DRY answers without touching the PC, for tests.
- * lockMac locks a Mac through the desktop helper: pmset only sleeps the display, which
- * locks nothing unless the Mac asks for a password straight after sleep.
- */
+/** Resolves { ok, error? */
 export async function run(action, { platform = process.platform, lockMac } = {}) {
   const cmd = command(String(action), platform);
   if (!cmd) return { ok: false, error: `unsupported: ${action}` };

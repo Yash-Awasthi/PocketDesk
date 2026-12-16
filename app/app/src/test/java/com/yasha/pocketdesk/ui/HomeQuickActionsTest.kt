@@ -24,8 +24,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The per-PC quick-action grid on the home screen: each action opens its surface for that PC,
- * and the saved order and hidden set survive the screen being recreated.
+ * The per-PC quick-action grid on the home screen: each action opens its surface for that PC, and the
+ * saved order and hidden set survive the screen being recreated.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

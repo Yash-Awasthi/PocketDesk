@@ -6,17 +6,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * The daemon's pairing link, `pocketdesk://pair#<base64url JSON {u,t,f,i,n}>`:
- * LAN url, master token, TLS fingerprint, optionally an iroh ticket that reaches
- * the PC from any network (the entry's fallback), and optionally the entry's name.
+ * The daemon's pairing link, `pocketdesk://pair#<base64url JSON {u,t,f,i,n}>`: LAN url, master token, TLS
+ * fingerprint, optionally an iroh ticket that reaches the PC from any network (the entry's fallback),...
  */
 object Pairing {
     const val SCHEME = "pocketdesk"
 
     /**
-     * What the scanner says when [parse] returns nothing — a plain `ws://` link with no iroh
-     * ticket, or a QR from another app. The wording is asserted in
-     * `PairRejectInstrumentedTest`, so changing it here without changing the test fails.
+     * What the scanner says when [parse] returns nothing — a plain `ws://` link with no iroh ticket, or a
+     * QR from another app.
      */
     const val REJECTED = "Not a PocketDesk pairing QR"
 

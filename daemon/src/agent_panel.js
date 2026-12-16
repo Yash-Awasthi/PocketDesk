@@ -1,10 +1,6 @@
 /**
- * One control panel for every coding agent: its skills, its custom slash commands and its own
- * settings and memory files, read and edited from the phone. Each agent is a table entry, so
- * adding one is a line here, not a module.
- *
- * Only names listed below are ever opened: the phone sends an agent id and a file or skill name,
- * never a path. AH_HOME relocates home (tests).
+ * One control panel for every coding agent: its skills, its custom slash commands and its own settings and
+ * memory files, read and edited from the phone.
  */
 import fs from "node:fs";
 import os from "node:os";

@@ -1,6 +1,5 @@
-// The explicit restart, over a real ws and real PTYs: an exited session's command comes back
-// under the same id and its queued replies run in order onto the new shell, while a live or
-// expired session is refused with a code instead of being respawned.
+// The explicit restart, over a real ws and real PTYs: an exited session's command comes back under the
+// same id and its queued replies run in order onto the new shell, while a live or expired session is...
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, makeTmp, openAndHello, startDaemon, teardown, waitForHealth } from "./helpers.mjs";

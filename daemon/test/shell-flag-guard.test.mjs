@@ -1,6 +1,5 @@
-// The implicit shell option hands the platform one command string to re-parse, which is how
-// an allowlist gets bypassed. daemon/scripts/ is the exempt area: its build and service
-// scripts predate the rule, so the walk counts them instead of failing on them.
+// The implicit shell option hands the platform one command string to re-parse, which is how an allowlist
+// gets bypassed.
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";

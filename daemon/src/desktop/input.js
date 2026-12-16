@@ -53,8 +53,11 @@ export class InputController extends EventEmitter {
     return { ok: !!r?.ok, error: inputError(r?.error) };
   }
 
-  /** wheel: positive scrolls up; hwheel: positive scrolls right (Windows convention, both in 120ths of a notch).
+  /**
+   * wheel: positive scrolls up; hwheel: positive scrolls right (Windows convention, both in 120ths of a
+   * notch).
    * @param {{x?: number, y?: number, click?: any, press?: any, button?: any, wheel?: any, hwheel?: any}} args
+   * /
    */
   async inputMouse({ x, y, click, press, button, wheel, hwheel }) {
     if (this.linux) return this.linux.mouse({ x, y, click, press, button, wheel, hwheel });
@@ -164,10 +167,7 @@ export class InputController extends EventEmitter {
     return { ok: !!r?.ok, error: r?.error };
   }
 
-  /**
-   * While anyone holds it on, emits "clipboard" with the new content whenever something on the PC
-   * copies. [who] keeps desktop viewers and phone clipboard sync from switching each other off.
-   */
+  /** While anyone holds it on, emits "clipboard" with the new content whenever something on the PC copies. */
   watchClipboard(on, who = "viewer") {
     (this.clipHolders ||= new Set())[on ? "add" : "delete"](who);
     if (!this.clipHolders.size || (!IS_WIN && !IS_MAC)) {

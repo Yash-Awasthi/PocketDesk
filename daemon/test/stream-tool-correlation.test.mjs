@@ -1,8 +1,5 @@
-// Tool-call start/result correlation in the stream parser, driven directly
-// against a parser instance (no daemon): out-of-order results, results spread
-// over separate messages (assistant tool_use starts, user-carried tool_result
-// blocks as Claude emits them), cancelled turns, and results that resolve
-// nothing. Pairing must follow the tool id, never arrival order.
+// Tool-call start/result correlation in the stream parser, driven directly against a parser instance (no
+// daemon): out-of-order results, results spread over separate messages (assistant tool_use starts,...
 import { check, finish } from "./helpers.mjs";
 import { StreamJsonParser } from "../src/stream_json_parser.js";
 

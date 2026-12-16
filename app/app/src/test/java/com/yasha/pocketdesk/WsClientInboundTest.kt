@@ -11,8 +11,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Messages from the PC arrive on the transport's thread and are applied on the main one, in order;
- * a malformed one is skipped instead of ending the app, and pointer reports collapse to the newest.
+ * Messages from the PC arrive on the transport's thread and are applied on the main one, in order; a
+ * malformed one is skipped instead of ending the app, and pointer reports collapse to the newest.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])

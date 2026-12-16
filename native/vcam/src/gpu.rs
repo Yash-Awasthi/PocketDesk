@@ -927,9 +927,7 @@ mod tests {
         }
     }
 
-    // These integration tests exercise driver-dependent D3D11 sharing and video
-    // processing. Run them explicitly on a GPU-equipped Windows machine with:
-    // cargo test -p pocketdesk-vcam --lib -- --include-ignored
+    // These integration tests exercise driver-dependent D3D11 sharing and video processing.
 
     #[test]
     #[ignore = "requires D3D11 cross-process texture sharing"]

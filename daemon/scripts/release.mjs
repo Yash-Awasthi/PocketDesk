@@ -1,11 +1,4 @@
 // Release gate: the one version a tag names, and the checksums published beside the binaries.
-//
-//   node scripts/release.mjs check [--tag vX.Y.Z]     default tag is GITHUB_REF_NAME
-//   node scripts/release.mjs sums --out SHA256SUMS <files...>
-//
-// Every artefact of a release is built from the tag, so the tag has to agree with the version
-// files before a byte is uploaded. The checksums are the list the download page publishes, in
-// sha256sum order and form, so a user can check what they downloaded in one command.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +17,6 @@ export function versions() {
     "package.json": JSON.parse(read("daemon/package.json")).version || "",
     versionName: grab("app/app/build.gradle.kts", /versionName\s*=\s*"([^"]+)"/),
     "native workspace": grab("native/Cargo.toml", /\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m),
-    "newest CHANGELOG heading": grab("CHANGELOG.md", /^## (\d+\.\d+\.\d+)$/m),
   };
 }
 

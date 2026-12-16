@@ -4,11 +4,7 @@ import os from "node:os";
 
 const CHUNK = 256 * 1024;
 
-/**
- * Deepest existing ancestor resolved through symlinks, with the not-yet-
- * existing tail re-appended. A plain path.resolve leaves a link under $HOME
- * pointing anywhere on disk, which defeats the containment check below.
- */
+/** Deepest existing ancestor resolved through symlinks, with the not-yet- existing tail re-appended. */
 function realResolve(p) {
   let cur = p;
   const tail = [];
@@ -37,9 +33,8 @@ function assertNoDeviceNames(resolved) {
 }
 
 /**
- * Input normalisation shared by resolvePath and assertConfined: reject bad
- * types/NULs, unwrap \\?\ and \\.\ prefixes, expand ~, resolve, and screen
- * Windows device names. Absent or blank input still means the home folder.
+ * Input normalisation shared by resolvePath and assertConfined: reject bad types/NULs, unwrap \\?\ and
+ * \\.\ prefixes, expand ~, resolve, and screen Windows device names.
  */
 function normalizePath(p) {
   if (p === undefined || p === null) return os.homedir();
@@ -85,9 +80,8 @@ export function resolvePath(p) {
 }
 
 /**
- * Same normalisation and allowlist as resolvePath, but without realResolve:
- * the final component may be a link, and a rename or delete must act on the
- * link itself rather than on whatever it points to.
+ * Same normalisation and allowlist as resolvePath, but without realResolve: the final component may be a
+ * link, and a rename or delete must act on the link itself rather than on whatever it points to.
  */
 export function assertConfined(p) {
   const resolved = normalizePath(p);

@@ -59,10 +59,7 @@ object LinkShareTransport : ShareTransport {
     }
 }
 
-/**
- * Routes a file shared from another app to the live session, or to the folder the owner picked
- * last time. With no active session and no remembered choice it asks once and remembers the answer.
- */
+/** Routes a file shared from another app to the live session, or to the folder the owner picked last time. */
 object ShareRouter {
     @Volatile var transport: ShareTransport = LinkShareTransport
     /** One background lane keeps multiple files in the order they were shared. */

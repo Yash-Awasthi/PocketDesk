@@ -275,9 +275,8 @@ class MainActivity : ComponentActivity() {
             },
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
-                // Connection state banner (surfaces Reconnecting — previously
-                // the app dropped to a bare "disconnected" with no hint).
-                // The PC link's state is beside the point on the phone-to-phone screen, which needs no PC.
+                // Connection state banner (surfaces Reconnecting — previously the app dropped to a bare
+                // "disconnected" with no hint).
                 if (!Peer.open) when (client.status) {
                     Status.Reconnecting -> Text(
                         "⟳ reconnecting… tap to stop",

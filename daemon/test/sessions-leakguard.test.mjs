@@ -1,14 +1,6 @@
 /**
- * Tests for session leak guard — spawns the real daemon and checks session
- * behavior through the WebSocket protocol (same approach as smoke.test.mjs).
- *
- * Verifies:
- *   - Multiple sessions can be created
- *   - kill() works on a live session
- *   - The session count doesn't grow unboundedly (MAX_SESSIONS cap)
- *   - 100 create/kill cycles leave the cap holding and the daemon's handles at the
- *     platform floor (node-pty keeps ~3.5 handles per spawn until process teardown)
- *   - The phone-adb and desktop-video paths neither spawn nor accumulate anything
+ * Tests for session leak guard — spawns the real daemon and checks session behavior through the WebSocket
+ * protocol (same approach as smoke.test.mjs).
  */
 import fs from "node:fs";
 import os from "node:os";

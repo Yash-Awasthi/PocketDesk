@@ -1,21 +1,5 @@
-﻿// Cold-start measurement for the daemon: how long from spawn to the listening banner, and from
-// there to the first /health answer. The budget is 400 ms on a mid-range PC: the registry scan
-// (about 60 `cmd.exe /c <bin> --version` probes) blocks the Windows event loop for seconds, so
-// the port and the health answer must not wait for it.
-//
-//   node scripts/measure-startup.mjs            # five cold starts, one fresh compile cache dir
-//   node scripts/measure-startup.mjs --runs=3
-//
-// A cold start is a fresh process. The compile cache directory is shared by the runs and its state
-// is printed per run (fresh or reused), because cached bytecode changes what a "cold" run pays.
-// PD_COMPILE_CACHE points the runs at an existing directory; PD_NO_LOAD=1 skips the host snapshot.
-//
-// Prints one line per run, then the median and the worst, then the gate. Exit 1 when the worst
-// start->listen is at or over the budget; a median gate is a deliberate, documented choice, not
-// something this script silently switches to.
-//
-// On Windows each run is preceded by a host load snapshot: the CPU load percentage and the top CPU
-// consumers over a 500 ms sample, so a measurement on a busy box cannot be read as an idle baseline.
+﻿// Cold-start measurement for the daemon: how long from spawn to the listening banner, and from there to
+// the first /health answer.
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -85,10 +69,7 @@ export function loadLine(i, snapshot) {
   return `host load before run ${i}: ${snapshot.load}%; top CPU over 500 ms: ${top || "none"}`;
 }
 
-/**
- * One cold start on free ports and a fresh tmp state dir.
- * Resolves { listenMs, healthMs, healthBeforeScan, scanMs } or throws with the daemon's stderr.
- */
+/** One cold start on free ports and a fresh tmp state dir. */
 export async function measureOnce({ compileCache } = {}) {
   const port = await freePort();
   const cliPort = await freePort();

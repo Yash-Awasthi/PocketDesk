@@ -1,6 +1,5 @@
-// The screen a terminal would show for a stream of output: enough VT100/xterm for shells and
-// full-screen agents to read back as text. Colours and other attributes are dropped.
-// ponytail: one cell per code point; wide CJK/emoji cells and combining marks shift the line.
+// The screen a terminal would show for a stream of output: enough VT100/xterm for shells and full-screen
+// agents to read back as text.
 
 export class VT {
   constructor(cols, rows) {

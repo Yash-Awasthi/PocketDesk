@@ -73,8 +73,8 @@ private class MoveBatcher(private val ws: WsClient) {
 }
 
 /**
- * The phone as the PC's remote, without the desktop view: a touchpad, an air mouse that follows
- * the phone's tilt, the keys a phone keyboard lacks, voice typing and a presenter.
+ * The phone as the PC's remote, without the desktop view: a touchpad, an air mouse that follows the
+ * phone's tilt, the keys a phone keyboard lacks, voice typing and a presenter.
  */
 @Composable
 fun RemoteScreen(ws: WsClient, onClose: () -> Unit) {

@@ -47,9 +47,8 @@ const MAX_IMAGES = 4;
 const IMAGE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 
 /**
- * Decode phone/browser-attached images to disk so the CLI agent's own file-read
- * tool can view them (agents here take a text prompt, not image blocks).
- * Returns the absolute paths written; silently skips anything invalid/oversized.
+ * Decode phone/browser-attached images to disk so the CLI agent's own file-read tool can view them (agents
+ * here take a text prompt, not image blocks).
  */
 export function saveAttachments(chatId, images) {
   if (!Array.isArray(images) || !images.length) return [];
@@ -167,14 +166,7 @@ export function create({ manifest, cwd, resumeFirst = false, cliSession = null, 
   return { id, harnessId: c.harnessId, cwd: c.cwd, kind: "chat" };
 }
 
-/**
- * Chat forking (1code: fork a sub-chat from any message). Clones the chat's
- * config and transcript up to `atMessageIndex` (default: full copy) into a
- * new chat with a fresh id. Optional cwd/env overrides let the fork run
- * isolated (pair with worktrees for branch-safe experimentation). An explicit
- * env object layers OVER the parent's attached env profile instead of
- * replacing it — a fork keeps its parent's BYOK keys unless overridden.
- */
+/** Chat forking (1code: fork a sub-chat from any message). */
 export function forkChat(id, atMessageIndex = -1, { cwd, env } = {}) {
   const c = chats.get(id);
   if (!c) return { ok: false, error: `no such chat: ${id}` };
@@ -697,10 +689,8 @@ function appendSystem(c, text) {
 
 function finishTurn(c, state, finalText) {
   if (finalText) {
-    // The final message usually arrives both as streamed deltas and again as
-    // `last_agent_message` on task_complete — append only the missing tail so
-    // the transcript/UI never double the assistant text.
-    // This turn's last assistant text, even when a tool call came after it.
+    // The final message usually arrives both as streamed deltas and again as `last_agent_message` on
+    // task_complete — append only the missing tail so the transcript/UI never double the assistant text.
     let lastText = "";
     for (let i = c.transcript.length - 1; i >= 0 && c.transcript[i].role !== "user"; i--) {
       if (c.transcript[i].role === "assistant") {
@@ -744,11 +734,7 @@ function checkWaiting(c, text) {
   return false;
 }
 
-/**
- * Model selection (phone → daemon): pick which model the harness runs with.
- * The manifest's `chat.models` map drives what is offered; the chosen model's
- * args/env are merged into the next turn's spawn.
- */
+/** Model selection (phone → daemon): pick which model the harness runs with. */
 export function listModels(id) {
   const c = chats.get(id);
   if (!c) return { ok: false, error: `no such chat: ${id}` };

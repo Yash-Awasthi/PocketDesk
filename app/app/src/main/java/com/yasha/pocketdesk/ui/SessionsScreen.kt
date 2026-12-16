@@ -456,10 +456,7 @@ internal fun queryDisplayName(ctx: Context, uri: Uri): String {
     return uri.lastPathSegment ?: "upload.bin"
 }
 
-/**
- * Opens a sink in the public Downloads collection and hands back a finish() that closes it.
- * Returns an error, without calling [use], when the sink cannot be created.
- */
+/** Opens a sink in the public Downloads collection and hands back a finish() that closes it. */
 internal inline fun saveToDownloads(ctx: Context, fileName: String, crossinline use: (java.io.OutputStream, (String?) -> Unit) -> Unit): String? {
     val values = android.content.ContentValues().apply {
         put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)

@@ -1,22 +1,6 @@
 // How a window is read, and what to say when it cannot be.
-//
-// The ids and the order here are the ones that were measured, not the ones that
-// sound plausible. Every rung was run against a window with the protection flag
-// set and again with the gate in place, on a plain GDI window and on a window
-// composited by Direct3D:
-//
-//   PrintWindow      black when protected, 0 differing pixels once gated
-//   screen BitBlt    black when protected, 0 differing pixels once gated
-//   DXGI             desktop frame when protected, window present once gated
-//   window DC        black when protected, 6.8-8.5% off once gated
-//
-// The window-DC method is therefore absent: it was measured and it is wrong.
-// A method that reads nothing is not offered as a fallback either, because a
-// fallback that silently returns black is worse than a named refusal.
 
-/** Preferred first. `printwindow` leads because it asks the window to paint
- *  itself, so an overlay, a notification or the taskbar cannot leak into the
- *  frame, which a screen grab cannot promise. */
+/** Preferred first. */
 export const MODE_IDS = ["printwindow", "screen", "dxgi", "fullscreen"];
 
 const LABELS = {
@@ -34,9 +18,7 @@ const NOTES = {
   fullscreen: "changes the display mode so an exclusive window becomes capturable",
 };
 
-/** The rungs to try, in order. An explicit mode is one rung unless it is
- *  `auto`, and `auto` always ends with the display-mode change because that is
- *  the only rung that costs the user anything visible. */
+/** The rungs to try, in order. */
 export function orderFor(requested = "auto") {
   if (!requested || requested === "auto") {
     return MODE_IDS.filter((m) => m !== "fullscreen").concat(["fullscreen"]);
@@ -113,11 +95,7 @@ export function classifyCause(code, detail = "") {
   }
 }
 
-/** The three-step comparison, turned into one verdict line.
- *  `control` is the capture with no gate: it must NOT be the window.
- *  `gated` is the capture with the gate: it must be the window.
- *  `reverse` is the capture after the gate is removed: it must be the control
- *  again, and it is what proves the gate caused the change. */
+/** The three-step comparison, turned into one verdict line. */
 export function verdict({ controlPct, gatedPct, reversePct, width, height, expectedWidth, expectedHeight }) {
   const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
 

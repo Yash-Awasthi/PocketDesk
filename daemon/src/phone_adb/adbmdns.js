@@ -92,10 +92,8 @@ function parse(buf, from, found) {
   }
 }
 
-// Listens on the mDNS port next to the system's responder (shared), so the phone's own
-// announcements count too: it announces the new port when wireless debugging comes on, and often
-// doesn't answer a query while its screen is off. What it said stays for its TTL; a goodbye
-// (TTL 0) drops it.
+// Listens on the mDNS port next to the system's responder (shared), so the phone's own announcements count
+// too: it announces the new port when wireless debugging comes on, and often doesn't answer a query...
 class Watcher {
   constructor() {
     this.seen = new Map(); // key -> {service, until}

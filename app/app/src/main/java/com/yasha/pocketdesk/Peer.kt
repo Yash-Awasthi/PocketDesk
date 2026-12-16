@@ -34,12 +34,8 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Phone to phone, no PC: one phone shows a QR with how to reach it (its Wi-Fi address, and its
- * iroh address for any other network) and a fresh secret key; the other scans it and connects,
- * on the same Wi-Fi straight to it, elsewhere through iroh. Everything is sealed with that key
- * (AES-GCM), so only the phone that saw the QR gets in. The shown phone streams its screen with
- * [ShareService] (its owner still says yes to Android's capture prompt) and acts on the other
- * phone's taps with [ControlService].
+ * Phone to phone, no PC: one phone shows a QR with how to reach it (its Wi-Fi address, and its iroh
+ * address for any other network) and a fresh secret key; the other scans it and connects, on the same...
  */
 object Peer {
     /** The Phone to phone screen is up, over whatever else is showing (it needs no PC). */
@@ -178,9 +174,8 @@ object Peer {
     }
 
     /**
-     * Over iroh, video goes the way the PC link sends it: each keyframe opens a new one-way stream
-     * (config first), its deltas follow, and the viewer drops a stream once a newer one starts. A
-     * slow path then skips to the newest picture instead of falling behind.
+     * Over iroh, video goes the way the PC link sends it: each keyframe opens a new one-way stream (config
+     * first), its deltas follow, and the viewer drops a stream once a newer one starts.
      */
     private fun irohPipe(c: computer.iroh.Connection, bi: computer.iroh.BiStream): Pipe {
         val recv = bi.recv()
@@ -308,12 +303,7 @@ object Peer {
         }
     }
 
-    /**
-     * One sealed link. Frames: u32 length, 12-byte nonce (who sent it and whether it is control or
-     * video, then a counter that only goes up, so nothing can be replayed), AES-GCM of
-     * [type][payload]; type 1 is JSON, 2 a video packet. Writes are queued so a slow link drops
-     * video, never blocks the encoder.
-     */
+    /** One sealed link. */
     class Channel(
         private val pipe: Pipe, key: ByteArray, private val isHost: Boolean,
         private val onText: (JsonObject) -> Unit, private val onVideo: (ByteArray) -> Unit, private val onClose: () -> Unit,

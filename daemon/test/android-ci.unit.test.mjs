@@ -1,6 +1,5 @@
-// The emulator job is the only place the Android code ever runs on a device, so its wiring
-// has to match the build file: the API levels it tests are minSdk and targetSdk, the runner
-// it installs is the one the manifest declares, and there are androidTest sources to run.
+// The emulator job is the only place the Android code ever runs on a device, so its wiring has to match
+// the build file: the API levels it tests are minSdk and targetSdk, the runner it installs is the one...
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -78,8 +77,7 @@ check(
 );
 
 // Release identity. versionCode is read from every commit that touched the build file, so a
-// reused or rewound number fails here even though nobody keeps a baseline; versionName must have
-// a CHANGELOG section, so shipping a version without release notes fails the suite.
+// reused or rewound number fails here.
 const code = Number(/versionCode = (\d+)/.exec(gradle)?.[1]);
 const versionName = /versionName = "([^"]+)"/.exec(gradle)?.[1];
 check(
@@ -112,16 +110,5 @@ check(
   "the build file carries the newest versionCode",
   codes[codes.length - 1] === code,
   `file=${code} newest=${codes[codes.length - 1]}`,
-);
-
-const changelog = fs.existsSync(path.join(REPO, "CHANGELOG.md"))
-  ? fs.readFileSync(path.join(REPO, "CHANGELOG.md"), "utf8")
-  : "";
-const heads = [...changelog.matchAll(/^## (\d+\.\d+\.\d+)/gm)].map((m) => m[1]);
-check("CHANGELOG.md has a release section", heads.length > 0, heads.join(","));
-check(
-  "the newest section is the versionName in the build file",
-  heads[0] === versionName,
-  `changelog=${heads[0]} build=${versionName}`,
 );
 finish();

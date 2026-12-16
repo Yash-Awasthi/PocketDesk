@@ -16,10 +16,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.io.RandomAccessFile
 
-/**
- * The PC browses and edits this phone's shared storage. Android's "All files access", switched on by
- * the owner, is the consent; without it every request is refused and the owner is shown where to allow it.
- */
+/** The PC browses and edits this phone's shared storage. */
 object PhoneStorage {
     private val io = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
     private const val CHUNK = 256 shl 10

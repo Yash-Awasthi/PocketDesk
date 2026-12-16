@@ -1,11 +1,4 @@
-// Every test that starts a daemon must wait for the server to answer, not for a number of
-// milliseconds. Measured 2026-11-24: the daemon needs 5-7 s from a cold cache here against
-// fixed waits of 1.2-3 s, which is why `absorb`, `graceful-shutdown`, `sessions-leakguard`,
-// `smoke` and `smoke-chat` were red on a cold machine and green on a warm one.
-//
-// Two checks: no test file may sleep a second or more before its first connection, and every
-// file that spawns the daemon must have a readiness signal (`waitForHealth` or `.ready`).
-// The third check runs `waitForHealth` itself both ways so the helper cannot rot silently.
+// Every test that starts a daemon must wait for the server to answer, not for a number of milliseconds.
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -67,9 +60,7 @@ check(
   noSignal.length === 0,
 );
 
-// Daemons started side by side must not share the CLI port. Two of them on the default 4679
-// makes one log "cli unavailable" and the loss lands as an unrelated flake elsewhere (measured
-// 2026-11-24: `approvals` timed out on a proposal while that was in the log).
+// Daemons started side by side must not share the CLI port.
 const sharedCli = spawners.filter((f) => {
   const text = fs.readFileSync(path.join(dir, f), "utf8");
   // startDaemon() always passes RH_CLI_PORT itself.
@@ -97,8 +88,6 @@ check(
 );
 
 // The helper itself, against a real daemon and against nothing at all.
-// A fixed port would collide with a daemon left behind by an interrupted run (measured: EADDRINUSE
-// on 8819 after one such run), so ask the OS for a free one.
 async function freePort() {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
@@ -284,9 +273,8 @@ try {
   await teardown(tmp);
 }
 
-// Cold start: a fresh daemon must answer /health before it pays for the registry scan, which
-// spawns ~60 version probes and blocks Windows' event loop for seconds. Three starts, no sleeps:
-// the 12 ms health poll is the wait.
+// Cold start: a fresh daemon must answer /health before it pays for the registry scan, which spawns ~60
+// version probes and blocks Windows' event loop for seconds.
 const coldRuns = [];
 let coldError = null;
 for (let i = 1; i <= 3; i++) {

@@ -129,7 +129,7 @@ if (-not $Exe) {
   Write-Host ''
   Write-Host 'If a game is still black, it asks for exclusive fullscreen in code (D3D9/OpenGL/Vulkan or'
   Write-Host 'SetFullscreenState with mode switch): run it borderless in the game, or set its display mode'
-  Write-Host 'to "borderless fullscreen"/"windowed fullscreen". See docs/EXCLUSIVE-FULLSCREEN.md.'
+  Write-Host 'to "borderless fullscreen"/"windowed fullscreen".'
   exit 0
 }
 

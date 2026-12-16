@@ -600,8 +600,8 @@ private fun SlashRow(name: String, note: String, onClick: () -> Unit) {
 }
 
 /**
- * "Next message" choices: a model and a permission mode for the coming message only; the header
- * menus keep setting the chat's own defaults. Shown only where the agent offers either.
+ * "Next message" choices: a model and a permission mode for the coming message only; the header menus keep
+ * setting the chat's own defaults.
  */
 @Composable
 private fun NextMessageChips(

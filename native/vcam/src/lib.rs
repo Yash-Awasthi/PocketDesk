@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapted from NectarLink (GPL-3.0-or-later, The NectarLink contributors); see NOTICE.
 //! `pocketdesk_vcam`: Windows 11 Media Foundation virtual camera media source
-//! COM DLL and shared-memory frame transport (`docs/protocol/webcam.md`).
+//! COM DLL and shared-memory frame transport.
 
 #![allow(linker_messages)]
 
@@ -36,11 +36,7 @@ pub use source::{SAMPLE_DURATION_100NS, VcamClassFactory, VcamMediaSource, VcamM
 #[cfg(windows)]
 pub const CLSID_POCKETDESK_VCAM: GUID = GUID::from_u128(0xfdc8637a_70ea_40d9_9ce5_a27d436fdfd6);
 
-/// Standard COM DLL entry point returning an `IClassFactory` for
-/// [`CLSID_POCKETDESK_VCAM`].
-///
-/// # Safety
-/// `rclsid`, `riid`, and `ppv` must be valid pointers as specified by COM.
+// Standard COM DLL entry point returning an `IClassFactory` for [`CLSID_POCKETDESK_VCAM`].
 #[cfg(windows)]
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]

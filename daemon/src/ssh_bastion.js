@@ -1,13 +1,4 @@
-/**
- * SSH Bastion — jump-host / transparent SSH bastion manager.
- *
- * Inspired by sshportal, ssh_bastion_cardea and skerryssh. Users, hosts,
- * access rules (with expiry), session accounting and invite tokens sit behind
- * a real SSH listener: a client authenticates with its registered public key
- * as `<user>@<host>` (the sshportal convention), the access rule is checked,
- * and the channel is proxied to the target host. Byte and command counts on a
- * session are measured from the proxied traffic.
- */
+/** SSH Bastion — jump-host / transparent SSH bastion manager. */
 import { randomBytes, createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -45,9 +36,7 @@ export class SSHBastion extends EventEmitter {
     this.authFailures = new Map();
   }
 
-  /**
-   * Register a new user.
-   */
+  /** Register a new user. */
   registerUser(username, publicKey, accessLevel = "limited", email) {
     const user = {
       id: randomBytes(8).toString("hex"),
@@ -66,9 +55,7 @@ export class SSHBastion extends EventEmitter {
     return user;
   }
 
-  /**
-   * Register a new host.
-   */
+  /** Register a new host. */
   registerHost(name, hostname, port, username, group = "default", credentials = {}) {
     const host = {
       id: randomBytes(8).toString("hex"),
@@ -89,9 +76,7 @@ export class SSHBastion extends EventEmitter {
     return host;
   }
 
-  /**
-   * Create an access rule (explicit allow/deny for a user→host pair).
-   */
+  /** Create an access rule (explicit allow/deny for a user→host pair). */
   createAccessRule(userId, hostId, accessLevel, allowed = true, options = {}) {
     const rule = {
       id: randomBytes(8).toString("hex"),
@@ -108,9 +93,7 @@ export class SSHBastion extends EventEmitter {
     return rule;
   }
 
-  /**
-   * Check if a user can access a host.
-   */
+  /** Check if a user can access a host. */
   canAccess(userId, hostId) {
     const user = this.users.get(userId);
     const host = this.hosts.get(hostId);
@@ -139,10 +122,7 @@ export class SSHBastion extends EventEmitter {
     return { allowed: false, reason: "No matching access rule" };
   }
 
-  /**
-   * Start a session (denied unless canAccess passes and the user is under
-   * their session limit).
-   */
+  /** Start a session (denied unless canAccess passes and the user is under their session limit). */
   startSession(userId, hostId, clientIp) {
     const access = this.canAccess(userId, hostId);
     if (!access.allowed) return null;
@@ -194,9 +174,7 @@ export class SSHBastion extends EventEmitter {
       .slice(0, limit);
   }
 
-  /**
-   * Generate a user invite token (stored so acceptInvite can validate it).
-   */
+  /** Generate a user invite token (stored so acceptInvite can validate it). */
   generateInviteToken(email, accessLevel = "limited") {
     // Random, not a hash of email+timestamp: that was guessable by anyone who
     // knew the invitee's address and roughly when the invite was sent.
@@ -205,9 +183,7 @@ export class SSHBastion extends EventEmitter {
     return token;
   }
 
-  /**
-   * Accept an invite token (validates against generated invites).
-   */
+  /** Accept an invite token (validates against generated invites). */
   acceptInvite(token, username, publicKey) {
     const invite = this.invites.get(token);
     if (!invite || invite.used || Date.now() - invite.createdAt > INVITE_TTL_MS) return null;

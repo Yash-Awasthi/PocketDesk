@@ -35,9 +35,8 @@ import com.yasha.pocketdesk.FbSkill
 import com.yasha.pocketdesk.WsClient
 
 /**
- * Freebuff control from the phone: app status, accounts, skills (view/run) and
- * allowlisted config files (view/deep-merge edit). Session tokens never reach
- * the phone — only account email and name.
+ * Freebuff control from the phone: app status, accounts, skills (view/run) and allowlisted config files
+ * (view/deep-merge edit).
  */
 @Composable
 fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
@@ -167,11 +166,7 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
     }
 }
 
-/**
- * Signed-in Freebuff account plus every account used before on this PC. Switch
- * swaps the saved session in and reopens the app; Add account signs out and
- * opens the Desktop view to finish the login in the app.
- */
+/** Signed-in Freebuff account plus every account used before on this PC. */
 @Composable
 fun FreebuffAccounts(ws: WsClient, openDesktop: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current

@@ -1,9 +1,8 @@
 package com.yasha.pocketdesk
 
 /**
- * Auto-reconnect with exponential backoff + jitter (client-kt / krossbow
- * pattern), plus `since`-seq reattach (cc-pocket pattern): after a drop, the
- * client re-connects, re-auths and replays only the output it missed.
+ * Auto-reconnect with exponential backoff + jitter (client-kt / krossbow pattern), plus `since`-seq
+ * reattach (cc-pocket pattern): after a drop, the client re-connects, re-auths and replays only the...
  */
 class ReconnectPolicy(
     // Never give up on its own: a PC reboot + login can outlast any fixed cap, so retry at the

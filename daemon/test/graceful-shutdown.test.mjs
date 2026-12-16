@@ -1,18 +1,4 @@
-/**
- * Tests for graceful shutdown logic.
- *
- * On Windows, child.kill('SIGTERM') doesn't deliver a real POSIX signal, so
- * we can't test the signal handler via process spawning. Instead we verify
- * the shutdown *logic* — the functions the signal handler calls:
- *   - killAll() kills all live PTY sessions
- *   - liveIds() returns correct session IDs
- *   - stopReaper() is callable
- *   - the shutdown flow doesn't throw
- *
- * We spawn the real daemon and test through the WebSocket protocol, then
- * call the shutdown functions directly via a WS message that triggers
- * the session lifecycle.
- */
+/** Tests for graceful shutdown logic. */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

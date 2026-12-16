@@ -1,6 +1,5 @@
-// SSH bastion + advanced SSH server + multi-protocol client: the protocol
-// surfaces from sshportal/bifroest/cardea (ssh_bastion, advanced_ssh_server)
-// and haven-ssh-client (ssh_vnc_client). In-memory and deterministic.
+// SSH bastion + advanced SSH server + multi-protocol client: the protocol surfaces from
+// sshportal/bifroest/cardea (ssh_bastion, advanced_ssh_server) and haven-ssh-client (ssh_vnc_client).
 import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 import ssh2 from "ssh2";
 import { generateKeyPair as edPair } from "../src/advanced_ssh_server.js";
@@ -98,9 +97,7 @@ async function main() {
   const ss = await c.next((m) => m.type === "sshserver_session_created");
   check("sshserver session created", ss.ok === true && !!ss.session.id);
 
-  // A user WITH a credential must present it. The old authenticate() ended in
-  // `return true`, so claiming an unconfigured method walked straight past a
-  // configured password hash — and nothing called authenticate() at all.
+  // A user WITH a credential must present it.
   c.send({ type: "sshserver_user_add", username: "carol", password: "hunter2", allowedCommands: ["ls"] });
   await c.next((m) => m.type === "sshserver_user_added");
 

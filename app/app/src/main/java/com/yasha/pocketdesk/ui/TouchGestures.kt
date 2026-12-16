@@ -7,9 +7,8 @@ import androidx.compose.ui.unit.IntSize
 enum class TwoFinger { Undecided, Scroll, Zoom }
 
 /**
- * [spreadChange] is how far the fingers moved apart or together and [travel] how far their centre
- * moved, both in px since the touch began. A pinch changes the spread more than it moves the centre.
- * [panWhenZoomed] is true when zoomed in with direct taps, where a two-finger drag must pan the view.
+ * [spreadChange] is how far the fingers moved apart or together and [travel] how far their centre moved,
+ * both in px since the touch began.
  */
 internal fun classifyTwoFinger(spreadChange: Float, travel: Float, panWhenZoomed: Boolean): TwoFinger = when {
     maxOf(spreadChange, travel) < 16f -> TwoFinger.Undecided
@@ -36,11 +35,7 @@ internal fun threeFingerSwipe(travel: Offset, minPx: Float): Swipe? = when {
     else -> if (travel.y < 0) Swipe.Up else Swipe.Down
 }
 
-/**
- * Where the PC pointer sits in a [frame]-sized picture. [fx]/[fy] are fractions of what the picture
- * shows, exact at any capture size; null when the pointer is on a screen the picture does not show.
- * A daemon too old to send them gives picture pixels [x]/[y].
- */
+/** Where the PC pointer sits in a [frame]-sized picture. */
 internal fun pointerInFrame(fx: Double?, fy: Double?, x: Int, y: Int, frame: IntSize): Offset? = when {
     fx == null || fy == null -> Offset(x.toFloat(), y.toFloat())
     fx !in 0.0..1.0 || fy !in 0.0..1.0 -> null
@@ -48,9 +43,8 @@ internal fun pointerInFrame(fx: Double?, fy: Double?, x: Int, y: Int, frame: Int
 }
 
 /**
- * Manual pointer calibration: where the PC reported its pointer (as a fraction of what the picture
- * should show) once pushed into the top-left and bottom-right corners. Picture fractions are
- * stretched onto that span on the way out, and pointer reports stretched back.
+ * Manual pointer calibration: where the PC reported its pointer (as a fraction of what the picture should
+ * show) once pushed into the top-left and bottom-right corners.
  */
 data class Calibration(val left: Double, val top: Double, val right: Double, val bottom: Double) {
     fun toPc(fx: Double, fy: Double) = left + fx * (right - left) to top + fy * (bottom - top)
@@ -74,8 +68,8 @@ data class Calibration(val left: Double, val top: Double, val right: Double, val
 internal const val DRAG_HOLD_MS = 400L
 
 /**
- * The pan that keeps the picture point that was under [before] (the fingers' centre) under [after]
- * once the zoom changes from [zoom] to [newZoom]. The picture is [frame] fitted and centred in [view].
+ * The pan that keeps the picture point that was under [before] (the fingers' centre) under [after] once
+ * the zoom changes from [zoom] to [newZoom].
  */
 internal fun panForZoom(frame: IntSize, view: IntSize, zoom: Float, pan: Offset, newZoom: Float, before: Offset, after: Offset): Offset {
     val fit = minOf(view.width.toFloat() / frame.width, view.height.toFloat() / frame.height)

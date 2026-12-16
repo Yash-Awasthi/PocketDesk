@@ -1,9 +1,4 @@
 // One log format, one folder, one rotation rule for the daemon.
-//
-// Every line is JSON: {"ts","event",...} with secrets and this machine's home
-// folder taken out before it is written, so a log pasted into a bug report
-// cannot carry a pairing token or say where the account lives. Rotation is
-// size-based because a terminal left open for a week must not fill the disk.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,10 +47,7 @@ export function record(event, data = {}, now = new Date()) {
   return JSON.stringify({ ts: now.toISOString(), event, ...redact(data) }) + "\n";
 }
 
-/**
- * Append [line] to [file], moving the file aside once it would exceed [maxBytes].
- * Keeps [maxFiles] files: the live one plus .1 .. .(maxFiles-1), newest first.
- */
+/** Append [line] to [file], moving the file aside once it would exceed [maxBytes]. */
 export function appendLine(file, line, { maxBytes = MAX_BYTES, maxFiles = MAX_FILES } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;

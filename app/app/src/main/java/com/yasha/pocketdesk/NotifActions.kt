@@ -9,10 +9,7 @@ import android.util.Base64
 import android.widget.Toast
 import androidx.core.app.RemoteInput
 
-/**
- * The reply and dismiss actions on a session-end notification. Neither opens the app: a reply
- * takes the terminal composer's own send path, a dismiss cancels the note and clears unread.
- */
+/** The reply and dismiss actions on a session-end notification. */
 class NotifActions : BroadcastReceiver() {
 
     override fun onReceive(ctx: Context, intent: Intent) {

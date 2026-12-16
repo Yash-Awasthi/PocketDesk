@@ -1,9 +1,4 @@
 // Keeps coverage-floors.json honest, without needing a coverage run.
-//
-// The floors are only useful if they are (a) complete, (b) not set above what the suite actually
-// reached, and (c) tightened when coverage improves — otherwise a floor quietly rots into a
-// number nobody would notice. This test is the cheap half; `npm run coverage` runs c8 and
-// scripts/check-coverage.mjs does the measuring.
 import fs from "node:fs";
 import path from "node:path";
 import { REPO, check, finish } from "./helpers.mjs";

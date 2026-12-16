@@ -1,6 +1,5 @@
-// One token source for the hub: spacing, type, colour, radius and motion are written in the :root
-// block of public/ui/app.css, and this refuses a raw value anywhere else. It runs from `npm run
-// check`, the same step CI calls, so a raw #hex or 12px cannot land without a token behind it.
+// One token source for the hub: spacing, type, colour, radius and motion are written in the :root block of
+// public/ui/app.css, and this refuses a raw value anywhere else.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

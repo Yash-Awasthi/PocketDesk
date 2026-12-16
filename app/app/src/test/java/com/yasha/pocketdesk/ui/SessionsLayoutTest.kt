@@ -30,9 +30,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The sessions screen at the three widths it meets: a compact phone, a tablet, and a foldable
- * with a hinge. The helper decides the panes; these tests pin what is composed and where the
- * pane boundary lands, so a layout that ignores the width fails by width.
+ * The sessions screen at the three widths it meets: a compact phone, a tablet, and a foldable with a
+ * hinge.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -49,9 +48,8 @@ class SessionsLayoutTest {
     }
 
     /**
-     * The PC fills a client over the link and its setters are private, so a host test has no
-     * public way to hand it a session. This writes the Compose state the screen reads, the same
-     * value a "welcome" frame would have put there.
+     * The PC fills a client over the link and its setters are private, so a host test has no public way to
+     * hand it a session.
      */
     private fun WsClient.fill(name: String, value: Any) {
         val cls = WsClient::class.java
@@ -78,10 +76,7 @@ class SessionsLayoutTest {
         compose.waitForIdle()
     }
 
-    /**
-     * The row actions are the smallest targets on the screen. Material draws InkWell-sized boxes
-     * below 48 dp, so this asserts the box the row lays out, which is what a thumb meets.
-     */
+    /** The row actions are the smallest targets on the screen. */
     private fun assertTouchTargets(width: String) {
         for (tag in listOf("sessions.attach", "sessions.kill")) {
             val node = compose.onNodeWithTag(tag)

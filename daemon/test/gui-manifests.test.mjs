@@ -1,14 +1,4 @@
-/**
- * GUI application manifests — the IDE entries the phone launches.
- *
- * A GUI app has no `--version` probe and no PTY, so it is detected by the
- * presence of its executable and started detached. These checks cover path
- * expansion, detection, the adapter guard, and the `gui_open` round trip,
- * without touching a real IDE.
- *
- * The registry reads RH_MANIFESTS when its module is evaluated, so it is
- * imported dynamically after the fixture directory is in place.
- */
+/** GUI application manifests — the IDE entries the phone launches. */
 import fs from "node:fs";
 import path from "node:path";
 import {

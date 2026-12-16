@@ -1,8 +1,4 @@
-/**
- * PC sound for desktop viewers: what the speakers play, as AAC-LC ADTS frames ("audio" events).
- * Windows: a WASAPI loopback helper hands raw samples to ffmpeg. Linux: ffmpeg reads the default
- * output's PipeWire/PulseAudio monitor. macOS: the native video helper captures sound itself.
- */
+/** PC sound for desktop viewers: what the speakers play, as AAC-LC ADTS frames ("audio" events). */
 import { spawn, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PsHelper } from "./desktop_capture.js";

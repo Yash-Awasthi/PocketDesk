@@ -11,10 +11,8 @@ import { EVENT_IDS, logEvent, logEventSync } from "./eventlog.js";
 process.title = process.env.RH_CONSOLE ? "PocketDeskConsole" : "PocketDesk";
 
 /**
- * The installer ships ffmpeg beside the daemon (<root>\ffmpeg), but the video stream, the recorder,
- * the webcam and PC audio all read the binary from PATH. Point them at the bundled copy when nobody
- * chose one, so a PC without ffmpeg installed still gets the H.264 stream instead of slow JPEG
- * frames. FFMPEG_PATH from the environment (or a service manager) always wins.
+ * The installer ships ffmpeg beside the daemon (<root>\ffmpeg), but the video stream, the recorder, the
+ * webcam and PC audio all read the binary from PATH.
  */
 function useBundledFfmpeg() {
   if (process.env.FFMPEG_PATH) return;
@@ -38,19 +36,14 @@ function useBundledFfmpeg() {
 }
 useBundledFfmpeg();
 
-// Surviving a stray rejection keeps the unsupervised user daemon alive; uncaughtException is left
-// to crash on purpose so an agent's child processes die with it (see crash-kills-agents test).
-// ponytail: a crash exits non-zero, so the task's failure restart brings it back; a deliberate
-// stop exits 0, so the task does not restart it.
+// Surviving a stray rejection keeps the unsupervised user daemon alive; uncaughtException is left to crash
+// on purpose so an agent's child processes die with it (see crash-kills-agents test).
 process.on("unhandledRejection", (e) =>
   console.error(`[warn] unhandled rejection (kept alive): ${e?.stack || e}`),
 );
 
 // ── Graceful shutdown ───────────────────────────────────────────────────────
-// On SIGTERM/SIGINT: kill all live PTY sessions (no orphaned children), stop
-// the session reaper, and exit cleanly. Synchronous so the signal doesn't
-// terminate the process before cleanup completes. A second signal forces
-// an immediate exit.
+// On SIGTERM/SIGINT: kill all live PTY sessions (no orphaned children), stop the session reaper, and...
 let _shuttingDown = false;
 
 function gracefulShutdown(signal) {

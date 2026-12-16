@@ -1,7 +1,4 @@
 // Unknown-field tolerance for the agent stream-json parser.
-// Real Claude stream events grow new keys over releases. The parser must carry
-// those keys through untouched in `raw` without changing typed output, stats or
-// pending-tool tracking. Purely in-memory: no daemon, no sockets.
 import { check, finish } from "./helpers.mjs";
 import { StreamJsonParser } from "../src/stream_json_parser.js";
 
@@ -15,9 +12,8 @@ const EXPECTED_TYPES = [
   "unknown",
 ];
 
-// Baseline transcript: the shapes the daemon already handles, in the order the
-// task calls for (init, user, assistant text + tool_use, user tool_result,
-// metadata, plain assistant text, one unrecognised event type).
+// Baseline transcript: the shapes the daemon already handles, in the order the task calls for (init, user,
+// assistant text + tool_use, user tool_result, metadata, plain assistant text, one unrecognised event...
 function baselineEvents() {
   return [
     {

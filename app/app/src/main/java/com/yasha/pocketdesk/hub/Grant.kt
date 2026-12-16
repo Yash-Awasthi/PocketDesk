@@ -14,10 +14,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.yasha.pocketdesk.Notifier
 
-/**
- * The PC asks for a permission; the phone's owner decides. Android lets an app in the background
- * only post a notification, so the PC's request lands as one, and tapping it asks.
- */
+/** The PC asks for a permission; the phone's owner decides. */
 object Grant {
     private const val CHANNEL = "hub_grant"
     private const val ID = 31

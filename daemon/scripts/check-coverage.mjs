@@ -1,8 +1,4 @@
 // Fails when an area of daemon/src drops below its floor in coverage-floors.json.
-//
-// Reads what `c8 --reporter=json-summary` wrote (so `npm run coverage` must have run), prints
-// every area, and exits non-zero naming the areas that slipped. Floors only ever go up: see the
-// note in coverage-floors.json and test/coverage-floors.test.mjs.
 import fs from "node:fs";
 import { areas } from "./coverage-areas.mjs";
 

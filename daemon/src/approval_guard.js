@@ -1,15 +1,4 @@
-/**
- * Approval Guard — run-level approval timeouts that auto-deny.
- *
- * Absorbed from cc-pocket (approval timeout → auto-deny so an unattended
- * agent never stalls forever): the proposal system already expires pending
- * proposals; this module adds the *run* dimension — when an agent enters the
- * "waiting" (needs-permission) state, a countdown starts and if no approval
- * arrives within the window the waiting chat is cancelled and marked, so the
- * next queued prompt (prompt_queue) can flow.
- *
- * Env: RH_APPROVAL_TIMEOUT_MS (default 120000; 0 disables).
- */
+/** Approval Guard — run-level approval timeouts that auto-deny. */
 
 const DEFAULT_TIMEOUT_MS = Number(process.env.RH_APPROVAL_TIMEOUT_MS) || 120_000;
 

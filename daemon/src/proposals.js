@@ -1,12 +1,4 @@
-/**
- * Proposal manager for PocketDesk.
- *
- * Inspired by claude-code-hermit's proposal/approval pattern.
- * Agent suggests actions → proposal created → human sees in UI → approve/reject/modify.
- *
- * Proposal types: file_write, command_execute, api_call, network_request
- * TTL: auto-reject after 5 minutes
- */
+/** Proposal manager for PocketDesk. */
 import crypto from "node:crypto";
 
 /** @type {Map<string, Proposal>} */
@@ -19,16 +11,17 @@ const CLEANUP_INTERVAL = 30_000; // check every 30s
 
 /**
  * @typedef {{
- *   id: string,
- *   type: 'file_write' | 'command_execute' | 'api_call' | 'network_request',
- *   summary: string,
- *   detail: object,
- *   sessionId: string,
- *   created: number,
- *   status: 'pending' | 'approved' | 'rejected' | 'modified' | 'expired',
- *   modifiedDetail: object|null,
- *   approvedBy: string|null,
+ * id: string,
+ * type: 'file_write' | 'command_execute' | 'api_call' | 'network_request',
+ * summary: string,
+ * detail: object,
+ * sessionId: string,
+ * created: number,
+ * status: 'pending' | 'approved' | 'rejected' | 'modified' | 'expired',
+ * modifiedDetail: object|null,
+ * approvedBy: string|null,
  * }} Proposal
+ * /
  */
 
 let cleanupTimer = null;
@@ -37,6 +30,7 @@ let broadcastFn = null;
 /**
  * Initialize the proposal manager.
  * @param {Function} broadcast - broadcast(obj) to all authed clients
+ * /
  */
 export function init(broadcast) {
   broadcastFn = broadcast;
@@ -52,6 +46,7 @@ export function init(broadcast) {
  * @param {object} opts.detail - action-specific payload
  * @param {string} opts.sessionId - originating session/chat id
  * @returns {Proposal}
+ * /
  */
 export function create({ type, summary, detail, sessionId }) {
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
@@ -79,6 +74,7 @@ export function create({ type, summary, detail, sessionId }) {
 /**
  * Approve a proposal.
  * @returns {Proposal|null}
+ * /
  */
 export function approve(id) {
   const p = pending.get(id);
@@ -100,6 +96,7 @@ export function approve(id) {
 /**
  * Reject a proposal.
  * @returns {Proposal|null}
+ * /
  */
 export function reject(id) {
   const p = pending.get(id);
@@ -116,16 +113,12 @@ export function reject(id) {
   return p;
 }
 
-/**
- * Get a proposal by id.
- */
+/** Get a proposal by id. */
 export function get(id) {
   return pending.get(id) || null;
 }
 
-/**
- * Get all pending proposals.
- */
+/** Get all pending proposals. */
 export function listPending() {
   return [...pending.values()].filter((p) => p.status === "pending").map(serialize);
 }
@@ -135,6 +128,7 @@ export function listPending() {
  * @param {string} id
  * @param {number} timeoutMs - max wait (default 5 min = TTL)
  * @returns {Promise<{status: string, proposal: Proposal|null}>}
+ * /
  */
 export function waitForDecision(id, timeoutMs = TTL_MS) {
   return new Promise((resolve) => {
@@ -161,16 +155,12 @@ export function waitForDecision(id, timeoutMs = TTL_MS) {
   });
 }
 
-/**
- * Check if a proposal type requires approval.
- */
+/** Check if a proposal type requires approval. */
 export function requiresApproval(type) {
   return ["file_write", "command_execute", "network_request"].includes(type);
 }
 
-/**
- * Force-expire stale proposals.
- */
+/** Force-expire stale proposals. */
 function expireStale() {
   const now = Date.now();
   // A decision nobody waited for would stay here forever; waiters read theirs within 200 ms.
@@ -189,9 +179,7 @@ function expireStale() {
   }
 }
 
-/**
- * Serialize a proposal for WebSocket transport.
- */
+/** Serialize a proposal for WebSocket transport. */
 function serialize(p) {
   return {
     id: p.id,

@@ -1,10 +1,4 @@
-/**
- * Power Manager
- *
- * Extracted from orca (inspiration).
- * Prevents system sleep when agents are active with platform-specific
- * assertions, stale status detection, and auto-mode switching.
- */
+/** Power Manager Extracted from orca (inspiration). */
 
 import { spawn } from "child_process";
 
@@ -18,6 +12,7 @@ const AWAKE_MODES = ["off", "auto", "on"];
 
 /**
  * @typedef {'off' | 'auto' | 'on'} AwakeMode
+ * /
  */
 
 /**
@@ -25,12 +20,14 @@ const AWAKE_MODES = ["off", "auto", "on"];
  * @property {string} agentId
  * @property {'running' | 'idle' | 'stopped'} state
  * @property {number} receivedAt
+ * /
  */
 
 /**
  * @typedef {Object} PowerStatus
  * @property {AwakeMode} mode
  * @property {boolean} active
+ * /
  */
 
 // --- Platform Detection ---
@@ -124,9 +121,8 @@ class WindowsAssertion {
     this.child = null;
   }
 
-  // Keep the machine awake with SetThreadExecutionState (ES_CONTINUOUS |
-  // ES_SYSTEM_REQUIRED) held by a helper process. Unlike `powercfg /change`,
-  // this never mutates the user's global power settings and dies with us.
+  // Keep the machine awake with SetThreadExecutionState (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) held by a
+  // helper process.
   start(reason) {
     if (this.child) return;
     try {

@@ -1,13 +1,4 @@
-/**
- * Auth plugin — early gate in front of the built-in handshake in server.js.
- *
- * Blocks pre-auth traffic before it reaches the server handler. The hello →
- * welcome exchange itself stays with server.js (constant-time compare, rate
- * limiting, close codes) — this plugin never marks the socket authed.
- *
- * Config:
- *   token: the required auth token (from daemon --token)
- */
+/** Auth plugin — early gate in front of the built-in handshake in server.js. */
 export default {
   name: "auth",
   version: "1.0.0",

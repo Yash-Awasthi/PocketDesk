@@ -1,13 +1,4 @@
-/**
- * Desktop video stream. ffmpeg grabs a monitor (ddagrab on Windows, x11grab on Linux X11,
- * avfoundation on a Mac whose native helper cannot run) and encodes with the first encoder that
- * works for a codec every viewer can decode: AV1, then HEVC, then H.264. macOS and Linux Wayland
- * use a native helper instead (ScreenCaptureKit + VideoToolbox, PipeWire + GStreamer).
- * Packets go out as { kind, data }: H.264/HEVC as Annex B, AV1 as OBUs, sound as AAC ADTS frames.
- *
- * ffmpeg writes FLV (enhanced FLV for HEVC and AV1) because its tags carry lengths: a frame can
- * be forwarded the moment it is written, while raw Annex B only ends when the next frame starts.
- */
+/** Desktop video stream. */
 import { IS_WAYLAND, wfRecorderArgs } from "./wayland_desktop.js";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -21,16 +12,13 @@ export const PRESETS = {
   quality: { fps: 60, scale: 1, maxrate: "12M", q: 26 },
 };
 const scaleTo = (p) => (p.scale === 1 ? "" : `scale=trunc(iw*${p.scale}/2)*2:-2,`);
-// The pointer is left out of the picture; viewers draw it from desktop_cursor so it moves without video delay.
-// dup_frames=1 matters: with ddagrab's 0 a screen that is not changing yields no frames at all, so a viewer
-// who joins on an idle PC gets the sequence header and then black until something on screen moves.
+// The pointer is left out of the picture; viewers draw it from desktop_cursor so it moves without video
+// delay.
 const grab = (p, output) =>
   `ddagrab=output_idx=${output}:framerate=${p.fps}:dup_frames=1:draw_mouse=0,hwdownload,format=bgra,` +
   scaleTo(p) +
   "format=nv12";
-// The extended desktop as one picture. ddagrab takes a single output, so two screens side by side need
-// GDI's whole-desktop grab; it is a software capture, so it runs at a lower rate and is scaled down to
-// stay smooth at 4480x1440 and above.
+// The extended desktop as one picture.
 const grabAll = (p) => [
   "-f",
   "gdigrab",
@@ -155,10 +143,7 @@ const LADDER = ["low", "saver", "balanced", "quality"];
 /** Packet kinds, first byte of every binary message. */
 export const KIND = { config: 0, key: 1, delta: 2, audio: 3 };
 
-/**
- * Frames per keyframe: one a second by default. RH_GOP_FRAMES is a soak-test knob: each keyframe
- * opens a new iroh stream, so a small value shows a per-stream leak in minutes instead of an hour.
- */
+/** Frames per keyframe: one a second by default. */
 export function gopFrames(fps, env = process.env) {
   const n = Math.round(Number(env.RH_GOP_FRAMES));
   return Number.isFinite(n) && n >= 1 ? Math.min(n, 600) : fps;
@@ -184,7 +169,7 @@ export function ffmpegArgs(enc, presetName, monitor, platform = process.platform
     "-loglevel",
     "error",
     ...input,
-    // A keyframe every `fps` changed frames starts each iroh GOP stream; see docs/TRANSPORT-BENCH.md.
+    // A keyframe every `fps` changed frames starts each iroh GOP stream.
     "-c:v",
     enc,
     ...ENCODERS[enc](p.q, p),
@@ -207,9 +192,8 @@ export function ffmpegArgs(enc, presetName, monitor, platform = process.platform
 }
 
 /**
- * The daemon's send time inside the bitstream, where decoders skip it, so viewers can show how old
- * each frame is: an H.264 or HEVC SEI unit in front, an AV1 padding OBU behind. The time is 7 bytes
- * of 7 bits with the high bit set, so no byte is 0 and no emulation-prevention bytes are needed.
+ * The daemon's send time inside the bitstream, where decoders skip it, so viewers can show how old each
+ * frame is: an H.264 or HEVC SEI unit in front, an AV1 padding OBU behind.
  */
 export const STAMP_UUID = Buffer.from("52482d6c6174656e63792d7374616d70", "hex"); // "RH-latency-stamp"
 function stampBytes(ms) {
@@ -361,8 +345,8 @@ function nalUnits(data) {
 }
 
 /**
- * Splits the parameter sets (H.264 SPS/PPS, HEVC VPS/SPS/PPS) off the front of an access unit that
- * carries them, as native encoders do on keyframes. Returns [config or null, frame].
+ * Splits the parameter sets (H.264 SPS/PPS, HEVC VPS/SPS/PPS) off the front of an access unit that carries
+ * them, as native encoders do on keyframes.
  */
 export function splitConfig(codec, data) {
   const isParam =
@@ -404,12 +388,8 @@ export function av1WithSequenceHeader(header, frame) {
 }
 
 /**
- * Emits "packet" ({ kind, data }) while running and "audio" (ADTS frames) when a native helper
- * captures sound. restart() begins a fresh stream starting with config + keyframe, which is how a
- * new or lagging viewer resyncs. monitor: an entry from DesktopController.monitors(), or null.
- *
- * native: { start({ monitor, preset, codecs, audio }, onRecord) -> Promise<{ encoder, codec } | null>, stop() }
- * for platforms whose capture is a helper of ours; ffmpegOk() says whether an ffmpeg grabber works now.
+ * Emits "packet" ({ kind, data }) while running and "audio" (ADTS frames) when a native helper captures
+ * sound.
  */
 export class DesktopVideo extends EventEmitter {
   constructor({ ffmpeg = process.env.FFMPEG_PATH || "ffmpeg", native = null, ffmpegOk = () => true } = {}) {
@@ -532,9 +512,8 @@ export class DesktopVideo extends EventEmitter {
   }
 
   /**
-   * A native helper's records ({ kind, data, codec }): parameter sets come off the front of keyframes
-   * as their own config packet. Its AV1 keyframes carry the sequence header, so an empty config only
-   * marks where a stream starts.
+   * A native helper's records ({ kind, data, codec }): parameter sets come off the front of keyframes as
+   * their own config packet.
    */
   _spawnNative(gen) {
     const opts = {

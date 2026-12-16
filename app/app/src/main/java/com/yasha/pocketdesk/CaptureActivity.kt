@@ -17,9 +17,8 @@ import com.yasha.pocketdesk.hub.ClipSync
 import java.io.File
 
 /**
- * Continuity Camera: a photo or a scanned document taken on the phone lands on the PC's clipboard,
- * ready to paste. A scan of several pages also goes to the PC's Downloads as one PDF.
- * Started with "mode" = "photo" or "scan" from the app, a tile, a shortcut or the PC's request.
+ * Continuity Camera: a photo or a scanned document taken on the phone lands on the PC's clipboard, ready
+ * to paste.
  */
 class CaptureActivity : ComponentActivity() {
     private lateinit var shot: Uri

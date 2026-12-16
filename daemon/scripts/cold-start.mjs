@@ -1,18 +1,5 @@
-﻿// Daemon cold-start table: spawn -> listening, spawn -> first /health answer, and spawn ->
-// "registry scanned", which is the readiness line the test helpers wait for. The scan is deferred
-// on purpose (it spawns about 60 `bin --version` probes and blocks the Windows event loop for
-// seconds), so the three numbers are reported side by side instead of merged into one.
-//
-//   node scripts/cold-start.mjs                 # 12 cold starts, table + min/median/max/spread
-//   node scripts/cold-start.mjs --runs=20
-//   PD_NO_LOAD=1 node scripts/cold-start.mjs    # skip the per-run host snapshot
-//
-// A cold start is a fresh process on free ports with a temporary home, data and manifest dir, and
-// no NODE_COMPILE_CACHE, so every run pays the parse. The host spawn floor is measured in the same
-// window (`node -e ""` from spawn to exit) because a machine whose bare spawn alone costs hundreds
-// of milliseconds cannot answer whether a 400 ms budget holds. The verdict gates on the median of
-// spawn -> "registry scanned"; the listen and health medians are printed for contrast. Exit 1 when
-// the stated readiness misses the budget.
+﻿// Daemon cold-start table: spawn -> listening, spawn -> first /health answer, and spawn -> "registry
+// scanned", which is the readiness line the test helpers wait for.
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -170,12 +157,7 @@ export function stats(xs) {
 
 const pad = (v, w) => String(v).padStart(w);
 
-/**
- * Wait until the host reports load at or below `pct`, up to `budgetMs`. Without this a run on a
- * fleet box measures the neighbours, not the daemon; with it the number still says which load it
- * was taken at, and a host that never calms down yields an honest upper bound instead of silence.
- * Returns the last snapshot (or null when the platform has no load probe).
- */
+/** Wait until the host reports load at or below `pct`, up to `budgetMs`. */
 async function waitQuiet(pct, budgetMs) {
   if (!(pct >= 0) || process.env.PD_NO_LOAD === "1") return null;
   const deadline = performance.now() + budgetMs;

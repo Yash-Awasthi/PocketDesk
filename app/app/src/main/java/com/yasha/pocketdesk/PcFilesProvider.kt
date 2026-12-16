@@ -20,9 +20,8 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * The linked PC's files in Android's Files app and every app's file picker: browse, open, save,
- * create folders, rename and delete. Document ids are paths on the PC; the root is its home folder.
- * Shown only while the PC is linked. Idea from TwinDesk's shared folders (GPL-3.0).
+ * The linked PC's files in Android's Files app and every app's file picker: browse, open, save, create
+ * folders, rename and delete.
  */
 class PcFilesProvider : DocumentsProvider() {
     private val io by lazy { Handler(HandlerThread("pc-files").apply { start() }.looper) }

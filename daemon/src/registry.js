@@ -51,8 +51,8 @@ const isText = (v) => typeof v === "string" && v.trim().length > 0;
 const isStringArray = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 /**
- * Checks a manifest as written, before `platforms` is applied: the errors and warnings name the
- * file and the field, so a drop-in manifest can be fixed without reading this code.
+ * Checks a manifest as written, before `platforms` is applied: the errors and warnings name the file and
+ * the field, so a drop-in manifest can be fixed without reading this code.
  */
 export function validateManifest(m, file = "<manifest>") {
   const errors = [];
@@ -115,10 +115,7 @@ const compareParts = (a, b) => {
   return 0;
 };
 
-/**
- * Compares a `--version` output against `compat.minVersion`. Installed means the probe printed a
- * version: a binary that runs but prints none is not evidence of a usable install.
- */
+/** Compares a `--version` output against `compat.minVersion`. */
 export function checkCompat(manifest, text) {
   const min = manifest?.compat?.minVersion;
   const expected = isText(min) ? min : "any";
@@ -198,11 +195,7 @@ export async function versionProbe(m) {
   return shell(`${m.bin} --version`);
 }
 
-/**
- * Absolute path of a GUI application on this platform, or null when the
- * manifest declares none. GUI apps have no `--version` probe, so presence is
- * the whole detection.
- */
+/** Absolute path of a GUI application on this platform, or null when the manifest declares none. */
 export function guiPath(m) {
   const paths = m && m.paths;
   if (!paths) return null;
@@ -238,15 +231,7 @@ async function detect(id) {
   });
 }
 
-/**
- * Start an application detached from the daemon. The process outlives the
- * request and is not a child session: there is no PTY and nothing to stream,
- * so the phone watches it through the desktop frame stream instead.
- *
- * `folder` is the project to open. Every IDE here takes a directory as its
- * last positional argument, and it also becomes the process's own cwd for the
- * ones that do not.
- */
+/** Start an application detached from the daemon. */
 export function launchApp({ path: p, args = [], folder }) {
   const store = typeof p === "string" && p.startsWith("shell:AppsFolder\\");
   if (!p || (!store && !fs.existsSync(p))) return { ok: false, reason: "not installed" };
@@ -261,9 +246,8 @@ export function launchApp({ path: p, args = [], folder }) {
   }
   const tail = dir ? [dir] : [];
   try {
-    // A macOS .app bundle is a directory, not an executable, and a Windows
-    // .lnk is resolved by the shell: both need a launcher in front of them.
-    // Everything else is spawned directly.
+    // A macOS .app bundle is a directory, not an executable, and a Windows .lnk is resolved by the shell:
+    // both need a launcher in front of them.
     const [bin, argv] = store
       ? ["explorer.exe", [p]]
       : p.endsWith(".app")
@@ -272,9 +256,8 @@ export function launchApp({ path: p, args = [], folder }) {
           ? ["cmd.exe", ["/c", "start", "", p, ...args, ...tail]]
           : [p, [...args, ...tail]];
     const child = spawn(bin, argv, { detached: true, stdio: "ignore", cwd: dir, windowsHide: true });
-    // Node reports a failed spawn asynchronously on platforms where the call
-    // itself does not throw, and there is no caller left by then: an unhandled
-    // 'error' event would take the daemon down.
+    // Node reports a failed spawn asynchronously on platforms where the call itself does not throw, and
+    // there is no caller left by then: an unhandled 'error' event would take the daemon down.
     child.on("error", (e) => {
       console.error(`[registry] launching ${p} failed: ${e.message}`);
     });

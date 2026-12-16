@@ -2,12 +2,7 @@ import crypto from "node:crypto";
 import { PROTOCOL_VERSION, VERSION } from "../version.js";
 import { isLoopback } from "./transport.js";
 
-/**
- * Everything a browser can ask for, as match/handle pairs tried in order. Adding a route means one
- * entry here: server.js calls createRoutes once and never learns the path list.
- *
- * An entry without `match` always runs; a handle that returns false falls through to the next one.
- */
+/** Everything a browser can ask for, as match/handle pairs tried in order. */
 export function createRoutes(ctx) {
   const { staticFiles, pageForPc, allSessions, bootstrap, localSettings, token } = ctx;
   const { lastError, videoLastError } = ctx;

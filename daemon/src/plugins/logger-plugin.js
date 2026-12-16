@@ -1,8 +1,4 @@
-/**
- * Logger plugin: every WebSocket event, one JSON line each, in the profile's
- * logs folder. Format, location, redaction and rotation live in logbook.js so
- * nothing else grows its own log file.
- */
+/** Logger plugin: every WebSocket event, one JSON line each, in the profile's logs folder. */
 import fs from "node:fs";
 import * as logbook from "../logbook.js";
 

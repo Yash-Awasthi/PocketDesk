@@ -8,10 +8,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Hardware video decode straight onto a Surface, for whichever codec the daemon chose (H.264, HEVC
- * or AV1). Packets are the daemon's binary desktop messages: a kind byte (0 config, 1 key, 2 delta)
- * then the bitstream. The codec can change on a restart, so the decoder is rebuilt when it does.
- * After a dropped packet it waits for the next config, which the daemon sends on resync.
+ * Hardware video decode straight onto a Surface, for whichever codec the daemon chose (H.264, HEVC or
+ * AV1).
  */
 class H264Player(
     private val surface: Surface,

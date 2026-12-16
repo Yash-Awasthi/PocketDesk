@@ -18,8 +18,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * The restart affordance: nothing while the PTY is live, one row after it exits, a confirmation
- * before the request, and both daemon answers drawn.
+ * The restart affordance: nothing while the PTY is live, one row after it exits, a confirmation before the
+ * request, and both daemon answers drawn.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-port-notnight-xxhdpi")

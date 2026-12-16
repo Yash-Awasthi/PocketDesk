@@ -341,9 +341,8 @@ export default function remoteHandlers(ctx) {
     // Input replies only on failure: a busy pointer would otherwise echo every move over the relay.
     async desktop_mouse(ws, msg) {
       if (!mayControl(ws)) return send(ws, { type: "desktop_input_ok", ok: false, error: "view only" });
-      // fx/fy, a fraction of the picture, maps straight onto the monitor it shows, whatever pixel
-      // size the capture has (a Retina Mac captures twice its point size). Older viewers send
-      // only picture px, divided back out by the quality factor. Wheel-only events skip both.
+      // fx/fy, a fraction of the picture, maps straight onto the monitor it shows, whatever pixel size the
+      // capture has (a Retina Mac captures twice its point size).
       const video_ = videoWatchers.has(ws);
       const rect = video_ ? video.monitor : desktop.frameRect;
       const wheel = wheelAmount(msg.wheel);
@@ -517,9 +516,8 @@ export default function remoteHandlers(ctx) {
     async desktop_capture_check(ws, msg) {
       send(ws, await handleCaptureMode(desktop, { ...msg, type: "desktop_capture_check" }));
     },
-    // clippy: keystroke recorder that captures Ctrl+C (foreground window + system clipboard)
-    // into clippy_capture.json; PocketDesk pushes that text to the system clipboard so
-    // Ctrl+V outside a game pastes what Ctrl+C copied inside it.
+    // clippy: keystroke recorder that captures Ctrl+C (foreground window + system clipboard) into
+    // clippy_capture.json; PocketDesk pushes that text to the system clipboard so Ctrl+V outside a game...
     async clippy_start(ws, _msg) {
       if (!access.controlAllowed || ws._viewOnlyForced)
         return send(ws, { type: "clippy_start_ok", ok: false, error: "control is paused on the PC" });

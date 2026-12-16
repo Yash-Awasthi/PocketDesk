@@ -1,6 +1,5 @@
-// Chat adapters: each CLI's stream must yield the reply text and a finished turn,
-// and the next turn must resume that CLI's own session by id. The streams are
-// synthetic fixtures in test/fixtures/stream-adapters/, pinned to a target CLI version.
+// Chat adapters: each CLI's stream must yield the reply text and a finished turn, and the next turn must
+// resume that CLI's own session by id.
 import fs from "node:fs";
 import path from "node:path";
 import { check, failureCount, failureNames, makeTmp } from "./helpers.mjs";

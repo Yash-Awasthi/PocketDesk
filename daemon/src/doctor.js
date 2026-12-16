@@ -1,11 +1,4 @@
-/**
- * Doctor — self-diagnosis of the daemon and its environment.
- *
- * Absorbed from whatsapp-claude-plugin / marchat (doctor command): a single
- * `doctor` message returns a structured health report — token auth, TLS cert
- * freshness, PTY availability, tmux presence, manifests on PATH, disk/data
- * dir writability, plus a list of detected problems with hints.
- */
+/** Doctor — self-diagnosis of the daemon and its environment. */
 
 import fs from "node:fs";
 import os from "node:os";
@@ -39,10 +32,7 @@ function tryExec(bin, args, timeoutMs = 4000) {
   }
 }
 
-/**
- * health: { checks: [{ name, ok, detail, hint? }], problems: [names], ok }
- * Async — some probes spawn processes.
- */
+/** health: { checks: [{ name, ok, detail, hint? */
 export async function diagnose({ tls, manifests } = {}) {
   const checks = [];
 

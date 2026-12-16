@@ -58,10 +58,7 @@ export default function computersHandlers(ctx) {
   });
   const linksOf = (ws) => (ws._pcLinks ||= new Map());
 
-  /**
-   * Opens [owner]'s link to saved PC [c]; resolves once the other daemon says welcome. A raw link
-   * hands desktop messages and the bare video stream to [owner] as if this PC sent them.
-   */
+  /** Opens [owner]'s link to saved PC [c]; resolves once the other daemon says welcome. */
   function link(c, owner, { raw = false } = {}, via = "lan") {
     return new Promise((resolve, reject) => {
       // On the same network straight to it; from anywhere else through iroh, which checks the PC's key itself.

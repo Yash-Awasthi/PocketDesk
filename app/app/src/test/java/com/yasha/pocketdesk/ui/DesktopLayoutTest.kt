@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The desktop viewer at the three width classes and across hinges: where the picture, the rail and
- * the divider land, so a window that ignores its width class fails by width.
+ * The desktop viewer at the three width classes and across hinges: where the picture, the rail and the
+ * divider land, so a window that ignores its width class fails by width.
  */
 class DesktopLayoutTest {
 

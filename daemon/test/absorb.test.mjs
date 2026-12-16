@@ -68,9 +68,8 @@ fs.writeFileSync(
   }),
 );
 
-// A fresh data dir per run: the device registry lives on disk, so a fixed one made this file
-// depend on earlier runs (`welcome echoes clientId` failed once test-device-1 had a token from
-// a previous run, because the daemon then mints a random id instead — which is correct).
+// A fresh data dir per run: the device registry lives on disk, so a fixed one made this file depend on
+// earlier runs (`welcome echoes clientId` failed once test-device-1 had a token from a previous run,...
 const daemon = startDaemon(PORT, CLI, { token: TOKEN, manifests: tmp, dataDir: path.join(tmp, "data") });
 await daemon.ready;
 // `.ready` is the stdout banner, which the daemon prints before its listeners are up.
@@ -260,9 +259,8 @@ check(
   "sessions request handler replies",
   sessReply.items.some((s) => s.id === chatCreated.id),
 );
-// 2. waiting-transition broadcast — attention-first list reorders when an
-// agent gets stuck. fakewait is a plain-text agent that prints a permission
-// marker and stays alive, so the chat really enters "waiting".
+// 2. waiting-transition broadcast — attention-first list reorders when an agent gets stuck. fakewait is a
+// plain-text agent that prints a permission marker and stays alive, so the chat really enters "waiting".
 send({ type: "chatsession", harness: "fakewait", cwd: tmp });
 const wm = seen.length;
 const waitChat = await next((m) => m.type === "created" && m.kind === "chat" && seen.indexOf(m) >= wm);

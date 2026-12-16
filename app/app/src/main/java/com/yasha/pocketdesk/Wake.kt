@@ -18,10 +18,7 @@ object Wake {
         return ByteArray(6) { 0xFF.toByte() } + ByteArray(16 * 6) { bytes[it % 6] }
     }
 
-    /**
-     * Broadcasts a magic packet for every MAC on the phone's current network. It only reaches
-     * the PC when the phone is on the same network; returns how many packets went out.
-     */
+    /** Broadcasts a magic packet for every MAC on the phone's current network. */
     suspend fun send(info: WakeInfo): Int = withContext(Dispatchers.IO) {
         val targets = (info.broadcasts + "255.255.255.255").distinct().mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
         var sent = 0

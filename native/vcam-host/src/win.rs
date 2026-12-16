@@ -91,9 +91,7 @@ fn set_values(subkey: &str, values: &[(Option<&str>, &str)]) -> Result<(), Strin
     res
 }
 
-/// COM registration of the media source, and the Frame Server source entry that names it. Windows
-/// loads the DLL in its Frame Server service (LocalService), which cannot read a user's profile,
-/// so it is copied under ProgramData first.
+// COM registration of the media source, and the Frame Server source entry that names it.
 fn register() -> Result<(), String> {
     let src = dll()?;
     let dir = PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join(r"PocketDesk\vcam");

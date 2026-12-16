@@ -7,10 +7,7 @@ export const USAGE = "pocketdesk policy [--status | set KEY 0|1 | reset [KEY|all
 const NEED_ADMIN =
   "changing machine policy needs an elevated shell: open PowerShell as administrator and run it again";
 
-/**
- * One command's result: the lines to print and the exit code. `admin` is injectable so a test can
- * prove both sides of the gate without an elevated terminal; the CLI passes the real probe.
- */
+/** One command's result: the lines to print and the exit code. */
 export function runPolicy(argv = [], { admin = isAdmin() } = {}) {
   const [action, key, value] = argv;
   // `--status` is the documented spelling of inspect, so it prints the same read-only lines; a

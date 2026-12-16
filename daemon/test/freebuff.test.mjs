@@ -1,8 +1,5 @@
-// Freebuff control + model selection absorption test — exercises the fb_* and
-// model_* protocol surfaces (Freebuff desktop control, per-chat model picks)
-// against a sandboxed profile dir and skills dir. No real Freebuff app or
-// agent CLI is needed: skills run through the manifest registry, and auth
-// surfaces are derived from file state only (the token is never transmitted).
+// Freebuff control + model selection absorption test — exercises the fb_* and model_* protocol surfaces
+// (Freebuff desktop control, per-chat model picks) against a sandboxed profile dir and skills dir.
 import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 import fs from "node:fs";
 import path from "node:path";

@@ -19,8 +19,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
- * Carries the PC's taps, swipes, keys and text into whatever app is in front, and tracks recent
- * apps for the PC's panes. Acts only while the screen is shared.
+ * Carries the PC's taps, swipes, keys and text into whatever app is in front, and tracks recent apps for
+ * the PC's panes.
  */
 class ControlService : AccessibilityService() {
     private val recent = ArrayList<String>()
@@ -37,8 +37,8 @@ class ControlService : AccessibilityService() {
     private var pillView: android.widget.TextView? = null
 
     /**
-     * A small red "Stop" over every app while the screen is shared, so whoever holds this phone can
-     * end it from anywhere; [who] null takes it away. Drag it up or down out of the way.
+     * A small red "Stop" over every app while the screen is shared, so whoever holds this phone can end it
+     * from anywhere; [who] null takes it away.
      */
     fun pill(who: String?) = main.post {
         val wm = getSystemService(android.view.WindowManager::class.java)

@@ -1,7 +1,6 @@
 /**
- * What a phone needs to wake this PC with a magic packet: the MAC of every physical
- * network adapter (a sleeping PC often wakes on the wired one even when it is used
- * over Wi-Fi) and the broadcast address of each network the PC is on now.
+ * What a phone needs to wake this PC with a magic packet: the MAC of every physical network adapter (a
+ * sleeping PC often wakes on the wired one even when it is used over Wi-Fi) and the broadcast address...
  */
 import os from "node:os";
 import { execFile } from "node:child_process";

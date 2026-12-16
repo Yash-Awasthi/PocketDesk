@@ -12,11 +12,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/**
- * A daemon manifest. `bin` is absent for a GUI application, which has no
- * command and is started by absolute path instead. `chat` is present only for
- * agents that can stream a conversation.
- */
+/** A daemon manifest. */
 data class Manifest(
     val id: String,
     val name: String,
@@ -43,10 +39,7 @@ data class ToolInfo(
 
 data class SessionSummary(val id: String, val harnessId: String, val cwd: String)
 
-/**
- * An application found on the PC that ships no manifest. `path` is what the
- * daemon launches; it only accepts paths it discovered itself.
- */
+/** An application found on the PC that ships no manifest. */
 data class AppEntry(val name: String, val path: String, val kind: String) {
     val isGui: Boolean get() = kind == "gui"
 }

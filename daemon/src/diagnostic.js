@@ -1,6 +1,5 @@
-// The support bundle: versions, ports, the local status lines, the policy booleans and the tail of
-// the daemon log. Nothing that opens the PC: token, password, ticket and key values are removed by
-// key and by value before the bundle leaves the machine.
+// The support bundle: versions, ports, the local status lines, the policy booleans and the tail of the
+// daemon log.
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -43,9 +42,8 @@ export function knownSecrets(file = configPath) {
 }
 
 /**
- * Deep copy with credentials gone: a credential-named key is dropped whole, and every string has
- * the known secret values replaced. That second pass is what catches a token echoed into a log
- * line, where the key it came from is long gone.
+ * Deep copy with credentials gone: a credential-named key is dropped whole, and every string has the known
+ * secret values replaced.
  */
 export function redact(value, secrets = []) {
   // Longest first, so a secret containing another secret is gone in one step.

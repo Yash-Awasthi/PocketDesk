@@ -1,9 +1,4 @@
-/**
- * Audit trail of remote access, kept on the PC in ~/.pocketdesk/recordings.
- * sessions.log (always): one JSON line per viewer joining or leaving and per approval.
- * With the record-sessions flag, toggled from the tray: the screen as MP4 while anyone
- * watches, and every terminal session as an asciicast v2 file (output only, never input).
- */
+/** Audit trail of remote access, kept on the PC in ~/.pocketdesk/recordings. */
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";

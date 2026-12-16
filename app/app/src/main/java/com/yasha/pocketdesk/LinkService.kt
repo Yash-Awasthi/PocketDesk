@@ -21,10 +21,7 @@ internal val logFailures = kotlinx.coroutines.CoroutineExceptionHandler { _, t -
     android.util.Log.e("PocketDesk", "background job failed", t)
 }
 
-/**
- * Process-lived connection: survives rotation and the activity being closed.
- * The service and exit notifications are driven from here, not from the UI.
- */
+/** Process-lived connection: survives rotation and the activity being closed. */
 object Link {
     val client = WsClient()
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main + logFailures)
@@ -109,8 +106,8 @@ class RhApp : android.app.Application() {
 }
 
 /**
- * Keeps the process alive while connected so sessions, chats and reconnects keep
- * running with the screen off. The notification's Disconnect action ends both.
+ * Keeps the process alive while connected so sessions, chats and reconnects keep running with the screen
+ * off.
  */
 class LinkService : Service() {
 

@@ -25,10 +25,8 @@ import kotlinx.serialization.json.put
 import androidx.core.graphics.drawable.toBitmap
 
 /**
- * This phone's own features for the PC: notifications, texts, calls, contacts, quick settings,
- * media, battery, photos and ringing. The PC asks with phone_req and gets one phone_res back;
- * changes go out unasked as phone_evt. Each feature reads only what its owner granted.
- * Feature set follows NectarLink's phone side (GPL-3.0).
+ * This phone's own features for the PC: notifications, texts, calls, contacts, quick settings, media,
+ * battery, photos and ringing.
  */
 object Hub {
     private val io = CoroutineScope(Dispatchers.IO + SupervisorJob() + com.yasha.pocketdesk.logFailures)
@@ -134,8 +132,8 @@ object Hub {
 }
 
 /**
- * Wireless debugging, switched on when the PC asks and back off when the PC link ends, if this app
- * turned it on. Needs WRITE_SECURE_SETTINGS, which the PC grants once over phone control.
+ * Wireless debugging, switched on when the PC asks and back off when the PC link ends, if this app turned
+ * it on.
  */
 object WirelessDebugging {
     @Volatile private var ours = false

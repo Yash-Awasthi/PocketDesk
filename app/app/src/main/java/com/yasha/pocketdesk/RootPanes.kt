@@ -42,12 +42,7 @@ object Root {
     }
 }
 
-/**
- * Root helper for live panes, run through su with app_process. An app can only make private displays, and
- * another app's process cannot see those (an app opening a second app's screen on a pane crashed), so the
- * displays are made here. Commands come in on stdin, one per line: `open SLOT W H DPI`, `key SLOT`,
- * `close SLOT`; out on stdout go [type u8][slot u8][length u32][body], type 0 a display id, type 1 a video packet.
- */
+/** Root helper for live panes, run through su with app_process. */
 object PaneServer {
     private val out = DataOutputStream(BufferedOutputStream(FileOutputStream(FileDescriptor.out)))
 

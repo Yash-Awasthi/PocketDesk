@@ -1,10 +1,5 @@
 #!/usr/bin/env node
-/**
- * Runs transport-bench.mjs across transports and clumsy network conditions.
- * Needs an elevated shell (clumsy loads WinDivert). Appends one JSON line per run
- * to ~/.pocketdesk/bench/results.jsonl and logs every step to matrix.log.
- *   node scripts/transport-bench-matrix.mjs --clumsy C:\path\clumsy.exe [--relay C:\path\iroh-relay.exe] [--secs 30] [--repeats 2]
- */
+/** Runs transport-bench.mjs across transports and clumsy network conditions. */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

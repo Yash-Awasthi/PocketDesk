@@ -1,9 +1,4 @@
-// Console mode (RH_CONSOLE) runs the daemon as SYSTEM on the secure desktop. It must change
-// *who* may see the screen, never *what* the screen looks like: the capture geometry and the
-// encoder arguments have to be identical with and without it.
-//
-// `IS_CONSOLE` is read when desktop_capture.js/desktop_video.js load, so the comparison runs in
-// two `node -e` subprocesses rather than in this process, where the flag cannot change.
+// Console mode (RH_CONSOLE) runs the daemon as SYSTEM on the secure desktop.
 import { execFileSync } from "node:child_process";
 import { REPO, check, finish } from "./helpers.mjs";
 

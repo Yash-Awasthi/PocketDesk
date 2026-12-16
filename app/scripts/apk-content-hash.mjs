@@ -9,8 +9,7 @@
 //
 //   node app/scripts/apk-content-hash.mjs app/build/outputs/apk/release/app-release.apk
 //
-// Two builds of the same commit with the same toolchain print the same value.
-// See docs/REPRODUCIBLE-BUILD.md.
+// Two builds of the same commit with the same toolchain print the same value.
 import fs from "node:fs";
 import crypto from "node:crypto";
 

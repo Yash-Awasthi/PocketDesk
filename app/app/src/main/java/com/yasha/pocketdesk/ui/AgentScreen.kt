@@ -36,7 +36,7 @@ val AGENT_PANELS = setOf("claude", "codex", "gemini", "qwen", "opencode", "copil
 
 /**
  * Everything one agent keeps on the PC: recent conversations, skills, custom slash commands and its
- * settings and memory files. Skills and commands run as a new phone chat when the agent can chat.
+ * settings and memory files.
  */
 @Composable
 fun AgentScreen(ws: WsClient, agent: String, onClose: () -> Unit, openChats: () -> Unit) {

@@ -1,6 +1,5 @@
 // Monitor names and display order chosen on the PC, kept in monitors.json beside config.json so they
-// survive restarts and are per machine. Capture indices never move; only the labels and the order the
-// hub draws.
+// survive restarts and are per machine.
 import fs from "node:fs";
 import path from "node:path";
 import { configDir } from "./config.js";
@@ -14,10 +13,7 @@ export function keyOf(m) {
   return m.adapter != null && m.output != null ? `${m.adapter}:${m.output}` : String(m.id ?? m.index ?? "");
 }
 
-/**
- * Saved names and order, or the empty defaults when the file is missing or unreadable.
- * Order entries are stable keys; an integer index is still honoured for files written before them.
- */
+/** Saved names and order, or the empty defaults when the file is missing or unreadable. */
 export function loadPrefs(dir = configDir) {
   const empty = { names: {}, order: [] };
   let raw;

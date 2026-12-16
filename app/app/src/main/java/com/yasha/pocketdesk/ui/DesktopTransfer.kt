@@ -47,8 +47,8 @@ class DesktopTransfer {
 }
 
 /**
- * Keeps the two clipboards in step while the desktop is open: a PC copy lands on the phone,
- * and whatever the phone copied goes to the PC when this screen regains focus.
+ * Keeps the two clipboards in step while the desktop is open: a PC copy lands on the phone, and whatever
+ * the phone copied goes to the PC when this screen regains focus.
  */
 @Composable
 fun DesktopClipboardSync(ws: WsClient, transfer: DesktopTransfer) {

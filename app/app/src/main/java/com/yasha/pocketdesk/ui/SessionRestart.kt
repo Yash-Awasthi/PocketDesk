@@ -22,8 +22,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Where an explicit restart stands: [Ready] once the session's PTY has exited, [Requested]
- * after the confirmation, then the daemon's answer as [Resumed], [Expired] or [Failed].
+ * Where an explicit restart stands: [Ready] once the session's PTY has exited, [Requested] after the
+ * confirmation, then the daemon's answer as [Resumed], [Expired] or [Failed].
  */
 sealed interface RestartPhase {
     data object Ready : RestartPhase
@@ -43,10 +43,7 @@ fun sessionResumeMessage(id: String): String = buildJsonObject {
     put("id", id)
 }.toString()
 
-/**
- * The restart row for a session whose PTY has exited. It says the old shell is gone, asks before
- * firing, and renders whichever answer the daemon gives back; nothing here respawns implicitly.
- */
+/** The restart row for a session whose PTY has exited. */
 @Composable
 fun SessionRestartCard(
     sessionId: String,

@@ -1,8 +1,5 @@
-// Golden transcripts: the existing StreamJsonParser must survive every captured
-// agent transcript under docs/transcripts, including the ones that carry no JSON
-// at all (--version and --help output, and CLIs whose credential refusal is plain
-// text). Nothing here is synthetic: the files are produced by
-// `node docs/transcripts/capture.mjs` against installed CLIs.
+// Golden transcripts: the existing StreamJsonParser must survive every captured agent transcript under
+// docs/transcripts, including the ones that carry no JSON at all (--version and --help output, and CLIs...
 import fs from "node:fs";
 import path from "node:path";
 import { REPO, check, finish } from "./helpers.mjs";
@@ -92,10 +89,8 @@ for (const a of manifest.agents) {
     `${a.id}: version, help and print captured`,
     JSON.stringify(names) === '["help.txt","print.txt","version.txt"]',
   );
-  // installPath and diskBytes are provenance from the capture machine, so only their
-  // shape can be checked here; the version is cross-checked against the transcript
-  // headers and the `--version` output below. The capture ran on Windows, so the path
-  // is absolute in Windows terms on every platform running this test.
+  // installPath and diskBytes are provenance from the capture machine, so only their shape can be checked
+  // here; the version is cross-checked against the transcript headers and the `--version` output below.
   check(
     `${a.id}: install path is the package's own directory`,
     /^([A-Za-z]:[\\/]|\\\\|\/)/.test(a.installPath) &&
@@ -206,10 +201,7 @@ check("at least one captured event per JSON-emitting CLI", parsedEvents >= 20);
 check("all 21 files went through the parser", parsedFiles === 21);
 
 // ---- one real provider turn: qwen through Groq ----
-// real-turn.jsonl is the only capture with a real assistant turn in it: thinking, a real
-// tool_use, its tool_result, and then a real upstream failure. Groq rejects the
-// reasoning_content qwen echoes back, so the second turn ends in error_during_execution;
-// the file keeps that failure instead of a fabricated successful multi-turn.
+// real-turn.jsonl is the only capture with a real assistant turn in it: thinking, a real tool_use, its...
 const REAL = path.join(DIR, "qwen", "real-turn.jsonl");
 const realBytes = fs.readFileSync(REAL);
 const realText = realBytes.toString("utf8");

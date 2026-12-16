@@ -1,6 +1,5 @@
-// Tools tab backing surface — the exact messages the browser client's Git,
-// Doctor and Installed-apps sections send, checked against a live daemon and
-// this repository as the git subject.
+// Tools tab backing surface — the exact messages the browser client's Git, Doctor and Installed-apps
+// sections send, checked against a live daemon and this repository as the git subject.
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { check, fatal, finish, makeTmp, openAndHello, REPO, startDaemon, teardown } from "./helpers.mjs";

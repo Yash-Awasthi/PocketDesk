@@ -1,7 +1,4 @@
-/**
- * Windows/macOS desktop capture + input helper layer, split from desktop_capture.js.
- * Owns the persistent helper processes, frame capture and the DesktopController.
- */
+/** Windows/macOS desktop capture + input helper layer, split from desktop_capture.js. */
 
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -334,9 +331,8 @@ public static class RHD {
   [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
   /**
-   * Title of the focused window when Windows excludes it from capture (a game shielding its
-   * screen), or "". WDA_MONITOR = 1, WDA_EXCLUDEFROMCAPTURE = 0x11: both reach CopyFromScreen
-   * and Desktop Duplication as black, and only the window's own process may clear the flag.
+   * Title of the focused window when Windows excludes it from capture (a game shielding its screen), or
+   * "".
    */
   public static string BlockedWindow() {
     IntPtr h = GetForegroundWindow();
@@ -360,11 +356,7 @@ public static class RHD {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out WRECT r);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
-  /**
-   * [state, d3d, pid, w, h, title] for the focused window. state is SHQueryUserNotificationState:
-   * 2 a fullscreen app is in front, 3 a D3D app has taken the display (true exclusive fullscreen,
-   * outside DWM, so Desktop Duplication and GDI come back empty until it lets go).
-   */
+  /** [state, d3d, pid, w, h, title] for the focused window. */
   public static string[] Fullscreen() {
     int s = -1;
     int hr = SHQueryUserNotificationState(out s);
@@ -452,10 +444,7 @@ public static class RHD {
     return b.ToString();
   }
 
-  /**
-   * Every visible window that hides itself from capture, as WinJson entries. A mirror sees one
-   * see-through hole per such window, not only the focused one, so the gate needs all of them.
-   */
+  /** Every visible window that hides itself from capture, as WinJson entries. */
   public static string HolesJson() {
     List<string> holes = new List<string>();
     EnumWindows(delegate(IntPtr h, IntPtr p) {
@@ -471,11 +460,7 @@ public static class RHD {
     return "[" + string.Join(",", holes) + "]";
   }
 
-  /**
-   * The window of a process whose name contains the needle, or "null". Among them the app's own main
-   * window wins, because that is where the protected app paints its capture canary; otherwise the largest.
-   * Once a window is gated it stops counting as a hole, so the cover has to find the app by name.
-   */
+  /** The window of a process whose name contains the needle, or "null". */
   public static string FindJson(string needle) {
     string want = (needle ?? "").ToLowerInvariant();
     IntPtr best = IntPtr.Zero;
@@ -1061,13 +1046,7 @@ public static class RHGate {
     return found;
   }
 }
-/**
- * The protected app's monitor closes every open app and reports the ones it could not close. The names
- * come from its own native addon: toolhelp for the process list, EnumWindows for the window list,
- * and TerminateProcess for the kill. Redirecting those four import slots inside the addon gives
- * the monitor a stable, minimal set to enumerate, so its close-all pass runs against a consistent view.
- * Only the addon's import table is touched; Electron's own kernel32 and user32 calls are untouched.
- */
+/** The protected app's monitor closes every open app and reports the ones it could not close. */
 public static class RHMon {
   const uint PROCESS_VM_OPERATION = 0x0008, PROCESS_VM_WRITE = 0x0020, PROCESS_VM_READ = 0x0010;
   const uint PROCESS_QUERY_INFORMATION = 0x0400;
@@ -1263,9 +1242,7 @@ public static class RHMon {
 }
 /**
  * A patch of screen over the window's top-left corner, where the protected app paints its capture canary:
- * a random-colour 16px square whose visibility in a screen capture is reported as tampering. The
- * cover paints the corner with the colour found just beside it, so the covered spot blends into
- * the header behind it.
+ * a random-colour 16px square whose visibility in a screen capture is reported as tampering.
  */
 public static class RHCover {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string text, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
@@ -1334,8 +1311,8 @@ public static class RHCover {
   static volatile bool offPending; // a DESTROY is queued, so any cover still seen is about to go
 
   /**
-   * The cover lives on its own thread: a window only receives WM_PAINT on the thread that made it,
-   * and the helper's main thread is blocked reading stdin. Rebuilds are posted, never called across.
+   * The cover lives on its own thread: a window only receives WM_PAINT on the thread that made it, and the
+   * helper's main thread is blocked reading stdin.
    */
   static void Loop() {
     WCLS wc = new WCLS();
@@ -1445,12 +1422,7 @@ public static class RHCover {
     return s.ToString() == "PocketDeskCover";
   }
 
-  /**
-   * Make a new cover over the app window. A top-level popup, not a child: Chromium paints through
-   * DirectComposition, which covers every GDI child window, so a child cover exists but the canary
-   * stays visible. A topmost popup is composed above the page and lands in the screen capture, so
-   * it covers the canary there while the page still shows its own header behind it.
-   */
+  /** Make a new cover over the app window. */
   static void Build(IntPtr parent, int size) {
     if (IsCover(cover)) DestroyWindow(cover);
     // Owned by the app window, so Windows keeps the popup above its owner even when the app
@@ -1726,10 +1698,7 @@ while ($true) {
 }
 `;
 
-/**
- * Clipboard helper, its own process so no single script mixes clipboard reads with
- * input injection. powershell.exe 5.1 runs STA, which the clipboard needs.
- */
+/** Clipboard helper, its own process so no single script mixes clipboard reads with input injection. */
 const CLIP_SCRIPT =
   COMMON_PRELUDE +
   `
@@ -1957,12 +1926,7 @@ export class PsHelper {
   }
 }
 
-// macOS helper, compiled from this Swift source. Two modes:
-//  • no arguments: the JSON-line protocol of the PowerShell helpers (one request per line in, one
-//    reply per line out) for stills, input, pointer, clipboard, permissions and lock;
-//  • "stream ...": ScreenCaptureKit frames encoded by VideoToolbox (H.264 or HEVC) and the PC's sound
-//    as AAC, written as [kind u8][length u32 BE][data] records (1 key, 2 delta, 3 audio).
-// Without the Screen Recording grant ScreenCaptureKit finds no displays, reported as a clear error.
+// macOS helper, compiled from this Swift source.
 const MAC_CAP_SWIFT = `
 import Foundation
 import CoreGraphics
@@ -2637,9 +2601,8 @@ export class MacHelper extends PsHelper {
 }
 
 /**
- * macOS video backend for DesktopVideo: runs the compiled helper in "stream" mode (ScreenCaptureKit
- * + VideoToolbox, plus the PC's sound as AAC). VideoToolbox does H.264 and HEVC, not AV1. It shares
- * the binary that [helper] (the capture MacHelper) compiles, so there is one compile and one source.
+ * macOS video backend for DesktopVideo: runs the compiled helper in "stream" mode (ScreenCaptureKit +
+ * VideoToolbox, plus the PC's sound as AAC).
  */
 export class MacVideoNative {
   constructor(helper) {
@@ -2749,21 +2712,17 @@ class FrameReaderLocal {
 }
 
 /**
- * Minimal surface an input backend must implement. The selected backend receives the
- * same op payloads the PowerShell helper would, so the JSON in and out stays byte-identical.
- *
+ * Minimal surface an input backend must implement.
  * @typedef {Object} InputBackend
  * @property {string} name - Unique identifier for this backend (e.g. "sendinput", "hid").
  * @property {(args: {x?: number, y?: number, dx?: number, dy?: number, click?: string, press?: string, button?: string, wheel?: number, hwheel?: number}) => Promise<{ok: boolean, error?: string}>} mouse - Move or click the pointer.
  * @property {(args: {key: number, mods?: string[], press?: string}) => Promise<{ok: boolean, error?: string}>} key - Press a key by virtual key code.
  * @property {(text: string) => Promise<{ok: boolean, error?: string}>} type - Type a string of text.
  * @property {() => Promise<{x: number, y: number, shape?: string, visible?: boolean} | null>} cursor - Get the current cursor position and shape.
+ * /
  */
 
-/**
- * SendInput backend: wraps the existing RHI C# calls through the PowerShell input helper.
- * Keeps the current Mouse, Batch, Key, KeyScan calls and op payloads/response shapes identical.
- */
+/** SendInput backend: wraps the existing RHI C# calls through the PowerShell input helper. */
 class SendInputBackend {
   /** @param {import("./input.js").InputController} controller */
   constructor(controller) {
@@ -3033,9 +2992,7 @@ export class DesktopController extends InputController {
     const t0 = Date.now();
     try {
       await this.helperCapture.ensure();
-      // rd_quality maps to a downscale factor (bandwidth knob): 70+ = full,
-      // 40-69 = 75%, below = 50%. In-memory JPEG keeps AMSI calm — the
-      // temp-file save/rename pattern is what its heuristics flag.
+      // rd_quality maps to a downscale factor (bandwidth knob): 70+ = full, 40-69 = 75%, below = 50%.
       const r = await this.helperCapture.cmd({ op: "capture", s: this.scale }, 12000);
       if (r?.ok && r.b64) {
         this._setFrame(r.b64, r.w, r.h, t0, r.blocked || "");
@@ -3098,11 +3055,7 @@ export class DesktopController extends InputController {
     });
   }
 
-  /**
-   * The cover over the app's top-left corner. Its capture canary is a random-colour square there,
-   * and seeing it in a screenshot is what the app reports as tampering; a cover that paints the
-   * header's own colour keeps the canary out of every capture without changing what a person sees.
-   */
+  /** The cover over the app's top-left corner. */
   async _cover() {
     if (!this.coverHwnd) {
       const f = await this.helperCapture.cmd({ op: "find", process: "rank" }, 3000).catch(() => null);
@@ -3209,12 +3162,7 @@ export class DesktopController extends InputController {
     }
   }
 
-  /**
-   * Poll the display affinity of visible windows while anyone watches (video mode included).
-   * RedMode gates every protected window, so the mirror has no see-through holes; otherwise it
-   * only names the focused one. In RedMode the sweep keeps running with no viewer: the gate is
-   * one-way, so the cover that hides the app's capture canary has to stay for as long as it is off.
-   */
+  /** Poll the display affinity of visible windows while anyone watches (video mode included). */
   watchProtected(on) {
     const keep = on || this.redMode;
     if (!keep || !IS_WIN) {
@@ -3229,10 +3177,8 @@ export class DesktopController extends InputController {
   }
 
   /**
-   * While a desktop viewer is attached, drop a marker file an alpha build of a
-   * capture-restricted app can look for. The window's own process is the only one
-   * allowed to clear WDA_EXCLUDEFROMCAPTURE, so this is the documented handshake:
-   * present = PocketDesk is mirroring, clear the flag; gone = restore it.
+   * While a desktop viewer is attached, drop a marker file an alpha build of a capture-restricted app can
+   * look for.
    */
   setCaptureAllowed(on) {
     if (!IS_WIN) return;
@@ -3284,8 +3230,8 @@ export class DesktopController extends InputController {
   }
 
   /**
-   * The focused window's fullscreen state: { d3d } is true while a D3D app owns the display outside
-   * DWM (true exclusive fullscreen), which every user-mode capture API returns black for.
+   * The focused window's fullscreen state: { d3d } is true while a D3D app owns the display outside DWM
+   * (true exclusive fullscreen), which every user-mode capture API returns black for.
    */
   async fullscreenNow() {
     if (!IS_WIN) return { ok: true, d3d: false, state: 0, title: "" };
@@ -3306,10 +3252,7 @@ export class DesktopController extends InputController {
     }
   }
 
-  /**
-   * Attached monitors in ddagrab's adapter/output order. x/y are offsets from the
-   * virtual screen's top-left, the origin input coordinates use.
-   */
+  /** Attached monitors in ddagrab's adapter/output order. */
   async monitors() {
     if (this.linux) {
       // xdotool/x11grab use raw X-screen coordinates, so monitors keep them and the origin stays 0.
@@ -3349,8 +3292,6 @@ export class DesktopController extends InputController {
       primary: m.primary ?? (m.left === 0 && m.top === 0),
     }));
     // An extended desktop is several outputs side by side, and ddagrab only ever grabs one of them.
-    // The whole desktop is listed first, as one picture, so a viewer sees both screens as they are and
-    // picks a single screen only when it wants one. A one-screen PC gets no extra entry (same picture).
     if (monitors.length > 1) {
       const w = Math.max(...monitors.map((m) => m.x + m.w));
       const h = Math.max(...monitors.map((m) => m.y + m.h));
@@ -3636,10 +3577,7 @@ export class DesktopController extends InputController {
   }
 }
 
-/**
- * Gate commands for windows that hide themselves from capture, while RedMode is on. Each command
- * carries the window and its process; the helper's gate op clears the flag from inside that process.
- */
+/** Gate commands for windows that hide themselves from capture, while RedMode is on. */
 export function gateCommands(redMode, holes) {
   if (!redMode || !Array.isArray(holes)) return [];
   const seen = new Set();
@@ -3664,7 +3602,7 @@ export function autoGateCommand(redMode, info) {
 
 /**
  * The command that hides the protected app's own process and window enumeration from its monitor, while
- * RedMode is on. Without a resolved app process there is nothing to patch, so it is null.
+ * RedMode is on.
  */
 export function monitorGateCommand(redMode, found) {
   if (!redMode || !found || typeof found !== "object") return null;
@@ -3674,9 +3612,8 @@ export function monitorGateCommand(redMode, found) {
 }
 
 /**
- * The window the canary cover goes on: the protected app's own window outranks another protected window, its
- * main window outranks a test child window (the canary is painted into the main one), and the
- * largest window wins inside one app. 0 means nothing.
+ * The window the canary cover goes on: the protected app's own window outranks another protected window,
+ * its main window outranks a test child window (the canary is painted into the main one), and the...
  */
 export function coverTarget(redMode, holes) {
   if (!redMode || !Array.isArray(holes)) return 0;
@@ -3700,8 +3637,8 @@ export function coverTarget(redMode, holes) {
 }
 
 /**
- * Where this sweep's cover goes: the window the find op named wins, else the target already covered
- * stays (a protected child hole must not pull it away), else the best hole on the first sweep.
+ * Where this sweep's cover goes: the window the find op named wins, else the target already covered stays
+ * (a protected child hole must not pull it away), else the best hole on the first sweep.
  */
 export function coverChoice(found, holes, previous) {
   const f = Number(found) || 0;

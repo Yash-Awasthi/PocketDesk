@@ -116,9 +116,8 @@ private val F_KEYS = (1..12).map { "F$it" to 111 + it }
 private val REPEATING = setOf(VK_BACK, 37, 38, 39, 40, 33, 34, 46, 0xAE, 0xAF)
 
 /**
- * Desktop typing: the phone's own keyboard types into a hidden field and every keystroke goes to
- * the PC at once, as a virtual key so shortcuts work. The bar above adds sticky Ctrl, Shift, Alt and
- * Win (tap: next key only, tap again: locked), Fn for F1–F12, and the navigation, lock and media keys.
+ * Desktop typing: the phone's own keyboard types into a hidden field and every keystroke goes to the PC at
+ * once, as a virtual key so shortcuts work.
  */
 @Composable
 fun DesktopKeyboard(ws: WsClient) {
@@ -191,8 +190,8 @@ fun DesktopKeyboard(ws: WsClient) {
 }
 
 /**
- * One key. Pressed state shows as an instant colour change (no ripple), with a
- * light tick; [repeat] keys fire again every 60 ms while held.
+ * One key. Pressed state shows as an instant colour change (no ripple), with a light tick; [repeat] keys
+ * fire again every 60 ms while held. /
  */
 @Composable
 private fun Key(

@@ -1,7 +1,4 @@
-/**
- * Smoke tests for proposals module.
- * Run with: node test/proposals.test.mjs
- */
+/** Smoke tests for proposals module. */
 import { strict as assert } from "node:assert";
 import * as proposals from "../src/proposals.js";
 

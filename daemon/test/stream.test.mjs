@@ -1,7 +1,5 @@
-// Stream JSON parser absorption test — exercises the stream_* protocol surface
-// (format-claude-stream inspiration): feed raw agent JSONL over the wire, get
-// back typed/structured messages, token stats, pending-tool tracking, reset.
-// Fully in-memory — deterministic, no external processes.
+// Stream JSON parser absorption test — exercises the stream_* protocol surface (format-claude-stream
+// inspiration): feed raw agent JSONL over the wire, get back typed/structured messages, token stats,...
 import { check, fatal, finish, makeTmp, openAndHello, startDaemon, teardown } from "./helpers.mjs";
 
 const tmp = makeTmp("rh-t-");

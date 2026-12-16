@@ -248,8 +248,7 @@ try {
   await gate.close();
 
   // Three guards on every local settings route at once: the peer is loopback, the Host header is a
-  // loopback name (DNS rebinding arrives from 127.0.0.1 under an attacker's name), and the key is the
-  // pairing token. The route list is read from server.js so a new /access route cannot ship unguarded.
+  // loopback name (DNS rebinding arrives from 127.0.0.1 under an attacker's name), and the key is the...
   const src = fs.readFileSync(path.join(REPO, "daemon", "src", "server.js"), "utf8");
   const routes = [...new Set([...src.matchAll(/path0 === "(\/access[^"]*)"/g)].map((m) => m[1]))];
   check(

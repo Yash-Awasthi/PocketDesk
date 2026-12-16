@@ -122,9 +122,8 @@ function drawToggles() {
       slider("Brightness", t.brightness, (v) => run(() => PD.ask("toggles", "set", { id: "brightness", level: v })))) : "");
 }
 
-// ── Clippy: Ctrl+C capture on the PC ──
-// Home shows the state and the start/stop switch; the Clippy page carries the settings and the
-// session log, so nothing about clippy is hidden behind a click nobody finds.
+// ── Clippy: Ctrl+C capture on the PC ── Home shows the state and the start/stop switch; the Clippy page
+// carries the settings and the session log, so nothing about clippy is hidden behind a click nobody finds.
 PD.clippy = { on: false, installed: false, last: null, dir: "", history: [], dirDraft: null };
 
 function clippyState(st) {

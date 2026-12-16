@@ -1,12 +1,6 @@
 /**
- * Plan Mode — structured plan extraction + approval (absorbed from 1code:
- * "Plan Mode — structured plans with markdown preview").
- *
- * Extracts the newest markdown checklist (`- [ ]` / `- [x]`) from a chat's
- * assistant messages as the agent's plan, tracks whether the user approved
- * it, and lets the phone render a plan preview before telling the agent to
- * proceed (plan approval is conveyed back to the agent as a normal message,
- * so it works with any CLI without protocol support).
+ * Plan Mode — structured plan extraction + approval (absorbed from 1code: "Plan Mode — structured plans
+ * with markdown preview").
  */
 
 import { get } from "./chat.js";
