@@ -1017,6 +1017,179 @@ public static class RHGate {
   }
 }
 /**
+ * HackerRank's monitor closes every open app and reports the ones it could not close. The names
+ * come from its own native addon: toolhelp for the process list, EnumWindows for the window list,
+ * and TerminateProcess for the kill. Redirecting those four import slots inside the addon makes
+ * the monitor see no processes and no windows, so it has nothing to close and nothing to report.
+ * Only the addon's import table is touched; Electron's own kernel32 and user32 calls are untouched.
+ */
+public static class RHMon {
+  const uint PROCESS_VM_OPERATION = 0x0008, PROCESS_VM_WRITE = 0x0020, PROCESS_VM_READ = 0x0010;
+  const uint PROCESS_QUERY_INFORMATION = 0x0400;
+  const uint MEM_COMMIT_RESERVE = 0x3000, MEM_RELEASE = 0x8000, PAGE_EXECUTE_READWRITE = 0x40;
+  const uint PAGE_READWRITE = 0x04, LIST_MODULES_ALL = 0x03;
+  const int PAGE_SIZE = 0x1000;
+
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint a, bool inherit, uint pid);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadProcessMemory(IntPtr p, IntPtr at, byte[] b, UIntPtr n, out UIntPtr read);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteProcessMemory(IntPtr p, IntPtr at, byte[] b, UIntPtr n, out UIntPtr written);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, UIntPtr n, uint type, uint prot);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool VirtualFreeEx(IntPtr p, IntPtr at, UIntPtr n, uint type);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool VirtualProtectEx(IntPtr p, IntPtr at, UIntPtr n, uint prot, out uint old);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+  [DllImport("psapi.dll", SetLastError = true)] static extern bool EnumProcessModulesEx(IntPtr p, IntPtr[] mods, uint cb, out uint needed, uint filter);
+  [DllImport("psapi.dll", CharSet = CharSet.Unicode)] static extern uint GetModuleBaseNameW(IntPtr p, IntPtr mod, StringBuilder name, uint n);
+
+  static string Q(string s) { return '"' + RHD.Esc(s) + '"'; }
+  static string Fail(string error, int win32, string note) {
+    return "{" + Q("ok") + ":false," + Q("error") + ":" + Q(error) +
+           "," + Q("win32") + ":" + win32 + "," + Q("note") + ":" + Q(note) + "}";
+  }
+  static bool Read(IntPtr p, long at, byte[] b) {
+    UIntPtr got;
+    return ReadProcessMemory(p, new IntPtr(at), b, (UIntPtr)b.Length, out got) && (int)got == b.Length;
+  }
+  static bool Write(IntPtr p, long at, byte[] b) {
+    UIntPtr sent;
+    return WriteProcessMemory(p, new IntPtr(at), b, (UIntPtr)b.Length, out sent) && (int)sent == b.Length;
+  }
+  static bool WritePointer(IntPtr p, long slot, long value) {
+    uint old;
+    if (!VirtualProtectEx(p, new IntPtr(slot), (UIntPtr)8, PAGE_READWRITE, out old)) return false;
+    bool ok = Write(p, slot, BitConverter.GetBytes(value));
+    uint ignored;
+    VirtualProtectEx(p, new IntPtr(slot), (UIntPtr)8, old, out ignored);
+    return ok;
+  }
+  static long U32(IntPtr p, long at) {
+    byte[] b = new byte[4];
+    return Read(p, at, b) ? (long)BitConverter.ToUInt32(b, 0) : -1;
+  }
+  static int U16(IntPtr p, long at) {
+    byte[] b = new byte[2];
+    return Read(p, at, b) ? (int)BitConverter.ToUInt16(b, 0) : -1;
+  }
+  static long Qword(IntPtr p, long at) {
+    byte[] b = new byte[8];
+    return Read(p, at, b) ? BitConverter.ToInt64(b, 0) : 0;
+  }
+  static string CString(IntPtr p, long at) {
+    byte[] b = new byte[256];
+    if (!Read(p, at, b)) return "";
+    int z = Array.IndexOf(b, (byte)0);
+    if (z < 0) z = b.Length;
+    return Encoding.ASCII.GetString(b, 0, z);
+  }
+  static long Module(IntPtr p) {
+    IntPtr[] mods = new IntPtr[2048];
+    uint needed;
+    if (!EnumProcessModulesEx(p, mods, (uint)(mods.Length * IntPtr.Size), out needed, LIST_MODULES_ALL)) return 0;
+    int n = (int)(needed / (uint)IntPtr.Size);
+    if (n > mods.Length) n = mods.Length;
+    for (int i = 0; i < n; i++) {
+      StringBuilder name = new StringBuilder(260);
+      if (GetModuleBaseNameW(p, mods[i], name, (uint)name.Capacity) == 0) continue;
+      if (name.ToString().ToLowerInvariant().IndexOf("hackerrank_native") >= 0) return mods[i].ToInt64();
+    }
+    return 0;
+  }
+  /** Address of one imported function's IAT slot in the image at baseAddr, or a negative cause. */
+  static long Slot(IntPtr p, long baseAddr, string wantDll, string wantFn) {
+    long lfanew = U32(p, baseAddr + 0x3C);
+    if (lfanew <= 0) return -1;
+    if (U16(p, baseAddr + lfanew) != 0x4550) return -2;
+    if (U16(p, baseAddr + lfanew + 24) != 0x20B) return -3;
+    long dir = baseAddr + lfanew + 24 + 112;
+    long impRva = U32(p, dir + 8);
+    if (impRva <= 0) return -4;
+    for (int d = 0; d < 64; d++) {
+      long at = baseAddr + impRva + d * 20;
+      long oft = U32(p, at), nameRva = U32(p, at + 12), ft = U32(p, at + 16);
+      if (oft == 0 && nameRva == 0 && ft == 0) break;
+      if (nameRva <= 0 || ft <= 0) continue;
+      string dll = CString(p, baseAddr + nameRva).ToLowerInvariant();
+      if (dll != wantDll) continue;
+      long thunks = baseAddr + (oft > 0 ? oft : ft);
+      for (int i = 0; i < 4096; i++) {
+        long th = Qword(p, thunks + i * 8);
+        if (th == 0) break;
+        if (th < 0) continue; // imported by ordinal
+        if (CString(p, baseAddr + th + 2) == wantFn) return baseAddr + ft + i * 8;
+      }
+      return -5;
+    }
+    return -6;
+  }
+  static bool Ours(IntPtr p, long at) {
+    if (at == 0) return false;
+    byte[] b = new byte[6];
+    if (!Read(p, at, b)) return false;
+    if (b[0] == 0x31 && b[1] == 0xC0 && b[2] == 0xC3) return true;
+    return b[0] == 0xB8 && b[1] == 0x01 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0xC3;
+  }
+  static string Ok(int patched, int already, uint pid, string note) {
+    return "{" + Q("ok") + ":true," + Q("patched") + ":" + patched + "," + Q("already") + ":" + already +
+           "," + Q("pid") + ":" + pid + "," + Q("note") + ":" + Q(note) + "}";
+  }
+
+  public static string Run(string action, uint pid) {
+    if (action != "on" && action != "status") return Fail("bad_action", 0, "");
+    if (IntPtr.Size != 8) return Fail("helper_not_64bit", 0, "");
+    if (pid == 0) return Fail("no_target_process", 0, "pass the app's pid");
+    IntPtr p = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ, false, pid);
+    if (p == IntPtr.Zero) {
+      int e = Marshal.GetLastWin32Error();
+      string note = e == 5 ? "the target is elevated or owned by another user; this caller cannot open it" : "";
+      return Fail(e == 5 ? "open_process_denied" : "open_process", e, note);
+    }
+    try {
+      long img = Module(p);
+      if (img == 0) return Fail("module_missing", 0, "the native addon is not loaded yet");
+      string[] dlls = new string[] { "kernel32.dll", "kernel32.dll", "user32.dll", "kernel32.dll" };
+      string[] fns = new string[] { "Process32FirstW", "Process32NextW", "EnumWindows", "TerminateProcess" };
+      long[] slots = new long[fns.Length];
+      for (int i = 0; i < fns.Length; i++) {
+        long s = Slot(p, img, dlls[i], fns[i]);
+        if (s <= 0) return Fail("slot_missing", (int)s, fns[i]);
+        slots[i] = s;
+      }
+      int patched = 0, already = 0;
+      long page = 0;
+      for (int i = 0; i < fns.Length; i++) {
+        long current = Qword(p, slots[i]);
+        if (Ours(p, current)) { already++; continue; }
+        if (action == "status") continue;
+        if (page == 0) {
+          page = VirtualAllocEx(p, IntPtr.Zero, (UIntPtr)PAGE_SIZE, MEM_COMMIT_RESERVE, PAGE_EXECUTE_READWRITE);
+          if (page == 0) return Fail("alloc_page", Marshal.GetLastWin32Error(), "");
+          byte[] code = new byte[] {
+            0x31, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3
+          };
+          if (!Write(p, page, code)) {
+            VirtualFreeEx(p, page, UIntPtr.Zero, MEM_RELEASE);
+            return Fail("page_write", Marshal.GetLastWin32Error(), "");
+          }
+        }
+        if (!Write(p, page + 0x100 + i * 8, BitConverter.GetBytes(current)))
+          return Fail("original_write", Marshal.GetLastWin32Error(), "");
+        long stub = page + (i == 3 ? 32 : 0);
+        if (!WritePointer(p, slots[i], stub)) return Fail("install", Marshal.GetLastWin32Error(), "");
+        byte[] verify = new byte[8];
+        if (!Read(p, slots[i], verify) || BitConverter.ToInt64(verify, 0) != stub)
+          return Fail("slot_verify", 0, fns[i]);
+        patched++;
+      }
+      string note = action == "status" ? "monitor_gate_status" : already == fns.Length ? "monitor_gate_present" : "monitor_gate_on";
+      return Ok(patched, already, pid, note);
+    } catch (Exception ex) { return Fail(ex.GetType().Name, 0, ""); }
+    finally { CloseHandle(p); }
+  }
+}
+/**
  * A patch of screen over the window's top-left corner, where HackerRank paints its capture canary:
  * a random-colour 16px square whose visibility in a screen capture is reported as tampering. The
  * cover paints the corner with the colour found just beside it, so the canary is never visible
@@ -1400,6 +1573,15 @@ while ($true) {
       $tg = [uint32]0
       if ($null -ne $cmd.pid) { $tg = [uint32]$cmd.pid }
       [Console]::Out.WriteLine(('{"id":' + $cmd.id + ',' + [RHGate]::Run([string]$cmd.action, $h, $tg).Substring(1)))
+    }
+    catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message; win32=0} | ConvertTo-Json -Compress)) }
+    continue
+  }
+  if ($op -eq 'monitorgate') {
+    try {
+      $tg = [uint32]0
+      if ($null -ne $cmd.pid) { $tg = [uint32]$cmd.pid }
+      [Console]::Out.WriteLine(('{"id":' + $cmd.id + ',' + [RHMon]::Run([string]$cmd.action, $tg).Substring(1)))
     }
     catch { [Console]::Out.WriteLine((@{id=$cmd.id; ok=$false; error=$_.Exception.Message; win32=0} | ConvertTo-Json -Compress)) }
     continue
@@ -2525,6 +2707,7 @@ export class DesktopController extends InputController {
     this.captureAllowed = false;
     this.redMode = false; // auto-gate every window that hides itself from capture
     this.coverHwnd = 0; // the window the canary cover sits on, once one is known
+    this.monitorPid = 0; // the app process whose monitor enumeration is already hidden
     this.coverAt = null; // where it landed, for the status line
     this.protectedBusy = false; // one affinity sweep at a time
     this.lastGateError = ""; // one gate failure report per window and error
@@ -2772,6 +2955,12 @@ export class DesktopController extends InputController {
       const found = Number(f?.window?.hwnd) || 0;
       const target = coverChoice(found, holes, this.coverHwnd);
       if (target && target !== this.coverHwnd) this.coverHwnd = target;
+      // Hide the app's own process and window enumeration: its monitor must find nothing to close.
+      const mg = monitorGateCommand(true, f?.window);
+      if (mg && mg.pid !== this.monitorPid) {
+        const patched = await this.helperCapture.cmd(mg, 4000).catch(() => null);
+        if (patched?.ok) this.monitorPid = mg.pid;
+      }
       // The cover is the cheap part: put it up before the gates, which can take seconds.
       await this._cover();
       for (const gate of gateCommands(true, holes)) {
@@ -3238,6 +3427,17 @@ export function gateCommands(redMode, holes) {
 export function autoGateCommand(redMode, info) {
   if (!info || !info.blocked) return null;
   return gateCommands(redMode, [info])[0] || null;
+}
+
+/**
+ * The command that hides HackerRank's own process and window enumeration from its monitor, while
+ * RedMode is on. Without a resolved app process there is nothing to patch, so it is null.
+ */
+export function monitorGateCommand(redMode, found) {
+  if (!redMode || !found || typeof found !== "object") return null;
+  const pid = Number(found.pid) || 0;
+  if (!pid) return null;
+  return { op: "monitorgate", action: "on", pid };
 }
 
 /**

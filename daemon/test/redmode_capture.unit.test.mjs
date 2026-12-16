@@ -8,6 +8,7 @@ import {
   gateFailureReason,
   coverTarget,
   coverChoice,
+  monitorGateCommand,
 } from "../src/desktop/capture.js";
 
 // 1. The gate decision for the focused window.
@@ -17,6 +18,14 @@ check("targets the window handle and process", on?.hwnd === 123 && on?.pid === 4
 check("null when RedMode is off", autoGateCommand(false, { blocked: "x", hwnd: 1, pid: 2 }) === null);
 check("null when nothing is blocked", autoGateCommand(true, { blocked: "", hwnd: 1, pid: 2 }) === null);
 check("null when there is no target", autoGateCommand(true, { blocked: "x" }) === null);
+
+// 1b. The app's own monitor is blinded in its addon, keyed by the app process.
+const mon = monitorGateCommand(true, { hwnd: 123, pid: 456 });
+check("arms the monitor gate for the app process", mon?.op === "monitorgate" && mon.action === "on");
+check("targets the app process", mon?.pid === 456);
+check("no monitor gate when RedMode is off", monitorGateCommand(false, { pid: 456 }) === null);
+check("no monitor gate without a process", monitorGateCommand(true, { hwnd: 123 }) === null);
+check("no monitor gate for a null window", monitorGateCommand(true, null) === null);
 
 // 2. Every protected window on screen gets its own gate: the app keeps its hole while focus moves.
 const two = gateCommands(true, [
