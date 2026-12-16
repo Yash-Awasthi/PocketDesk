@@ -69,14 +69,21 @@ function pocketdeskProcesses() {
   }
 }
 
-// The autostart policy the default install registers. A client can kill a process; it cannot kill a
-// task that puts it back, which is why this is part of the oracle and not a separate nicety.
+// The autostart policy the installer registers: elevated by default, or the -Unelevated opt-out at
+// the user's own level. A client can kill a process; it cannot kill a task that puts it back.
 const installer = fs.readFileSync(path.join(REPO, "daemon", "scripts", "install-service.ps1"), "utf8");
-const DEFAULT = installer.slice(installer.indexOf("# Default install:"));
-check("the default autostart runs at the user's own level", DEFAULT.includes("-RunLevel Limited"));
+const DEFAULT = installer.slice(installer.indexOf("# Unelevated install"));
+const ELEVATED = installer.slice(
+  installer.indexOf("if ($Protect) {"),
+  installer.indexOf("# Unelevated install"),
+);
+check("the default (elevated) autostart runs at Highest", ELEVATED.includes("-RunLevel Highest"));
+check("the unelevated opt-out runs at the user's own level", DEFAULT.includes("-RunLevel Limited"));
 check(
-  "the default autostart restarts only a failed run, so a deliberate stop is final",
-  /-RestartCount 3/.test(DEFAULT) && /-RestartInterval \(New-TimeSpan -Minutes 1\)/.test(DEFAULT),
+  "both autostarts restart only a failed run, so a deliberate stop is final",
+  [ELEVATED, DEFAULT].every(
+    (r) => /-RestartCount 3/.test(r) && /-RestartInterval \(New-TimeSpan -Minutes 1\)/.test(r),
+  ),
 );
 
 // A process shaped like a capture helper: started from the data folder, not a child of the daemon.

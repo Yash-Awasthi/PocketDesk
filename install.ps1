@@ -11,7 +11,7 @@ param(
     [string]$InstallDir = "$env:LOCALAPPDATA\PocketDesk",
     [switch]$NoStart,
     [switch]$Console,                                    # also install the SYSTEM console endpoint (one UAC prompt)
-    [switch]$Protected                                   # advanced: run elevated (cannot be closed by ordinary programs)
+    [switch]$Unelevated                                  # explicit opt-out: per-user install ordinary programs can stop
 )
 $ErrorActionPreference = "Stop"
 # The progress bar makes Invoke-WebRequest many times slower on Windows PowerShell 5.
@@ -142,9 +142,9 @@ try {
         [Environment]::SetEnvironmentVariable("Path", (@($userPath, $binDir) | Where-Object { $_ }) -join ';', "User")
     }
 
-    # 5. The daemon: starts at logon in the background. Unelevated by default, so you can stop it.
+    # 5. The daemon: starts at logon in the background, elevated by default (Program Files copy).
     Step "Installing the daemon"
-    & "$daemon\scripts\install-service.ps1" -DaemonDir $daemon -InstallDir $InstallDir -NoStart:$NoStart -Protected:$Protected
+    & "$daemon\scripts\install-service.ps1" -DaemonDir $daemon -InstallDir $InstallDir -NoStart:$NoStart -Unelevated:$Unelevated
 
     # Listed under Settings > Apps > Installed apps, whose Uninstall button runs uninstall.ps1.
     $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PocketDesk"
@@ -198,7 +198,7 @@ try {
     Write-Host "PocketDesk is installed in $InstallDir" -ForegroundColor Green
     Write-Host "Scan the QR code with the PocketDesk app. Later: open the Start-menu PocketDesk to pair."
     if (-not $Console) { Write-Host "Lock screen / UAC / before-login from the phone? Re-run with -Console (one UAC prompt)." }
-    if (-not $Protected) { Write-Host "Need to control elevated windows? Re-run with -Protected: it installs into Program Files and runs elevated, and then only an administrator can stop it." }
+    if ($Unelevated) { Write-Host "Unelevated install: elevated windows cannot be controlled from the phone." } else { Write-Host "Runs elevated (ordinary programs cannot stop it); pass -Unelevated for a per-user install you can stop." }
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

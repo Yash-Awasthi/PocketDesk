@@ -13,9 +13,9 @@ param(
     # Registers the SYSTEM console endpoint (secure desktop: lock screen, UAC, before login)
     # alongside the per-user daemon. Must run elevated.
     [switch]$Console,
-    # Advanced, opt-in: copy PocketDesk into Program Files and run it elevated. An elevated daemon
-    # cannot be stopped by ordinary programs, so the default install never asks for elevation.
-    [switch]$Protected,
+    # Explicit opt-out from the default elevated install: an ordinary per-user task from a folder
+    # the user owns, which ordinary programs can stop; it cannot control elevated windows.
+    [switch]$Unelevated,
     # Internal, elevated: copies the staged install into this admin-only folder, which the elevated daemon runs from.
     [string]$Protect = ""
 )
@@ -205,31 +205,30 @@ Copy-Item $nodeExe (Join-Path $InstallDir "PocketDesk.exe") -Force
 & $csc /nologo /target:winexe /out:$staged /r:System.dll $src
 if ($LASTEXITCODE -ne 0) { throw "compile failed" }
 
-# -Protected (advanced, opt-in): the daemon runs as administrator, and this folder is writable by
-# every program the user runs, so the launcher, node, daemon and ffmpeg are copied (one UAC prompt)
-# to a per-user admin-only folder. The price is the point of the default install: an elevated daemon
-# cannot be closed by ordinary programs.
-if ($Protected) {
+# Elevated is the default: the daemon runs as administrator, and this folder is writable by every
+# program the user runs, so the launcher, node, daemon and ffmpeg are copied (one UAC prompt) to a
+# per-user admin-only folder. An elevated daemon cannot be closed by ordinary programs.
+if (-not $Unelevated) {
     Write-Host ""
-    Write-Warning "-Protected runs PocketDesk elevated, from $env:ProgramFiles\PocketDesk."
+    Write-Warning "PocketDesk installs elevated (Program Files copy, Scheduled Task 'PocketDesk', RunLevel Highest)."
     Write-Warning "An elevated daemon cannot be stopped by ordinary programs: only Task Manager (as"
-    Write-Warning "administrator) or 'schtasks /End /TN PocketDesk' (as administrator). Everything else"
-    Write-Warning "works the same. Skip -Protected unless you must control elevated windows."
+    Write-Warning "administrator) or 'schtasks /End /TN PocketDesk' (as administrator). Pass -Unelevated"
+    Write-Warning "for a per-user install ordinary programs can stop; it cannot control elevated windows."
     $protectDir = Join-Path $env:ProgramFiles ("PocketDesk\" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
     $protectArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Protect', "`"$protectDir`"",
                      '-InstallDir', "`"$InstallDir`"", '-DaemonDir', "`"$DaemonDir`"")
     Write-Host "  copying PocketDesk to $protectDir (elevation required)"
-    try { $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList $protectArgs } catch { throw "elevation declined: -Protected needs it" }
+    try { $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList $protectArgs } catch { throw "elevation declined: the default install is elevated; pass -Unelevated for a per-user install" }
     if ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $protectDir "PocketDesk.ini"))) { throw "copying PocketDesk to $protectDir failed" }
     # Staged copies are not run; left here they would only invite elevating something any program can replace.
     foreach ($f in "PocketDeskLauncher.exe", "PocketDesk.exe", "PocketDesk.ini") { Remove-Item (Join-Path $InstallDir $f) -Force -ErrorAction SilentlyContinue }
     if (-not $NoStart) { Start-ScheduledTask -TaskName "PocketDesk" }
-    Write-Host "  protected daemon installed; it starts at logon (Scheduled Task 'PocketDesk', elevated)."
+    Write-Host "  elevated daemon installed; it starts at logon (Scheduled Task 'PocketDesk', RunLevel Highest)."
     Write-Host "  stop it: schtasks /End /TN PocketDesk, or Task Manager as administrator."
     return
 }
 
-# Default install: an ordinary per-user task, running the launcher as you from a folder you own.
+# Unelevated install (-Unelevated): an ordinary per-user task, running the launcher as you from a folder you own.
 # No elevation, no admin-only folder, no firewall rule — Windows asks once on first listen and the
 # answer is yours to change.
 $exe = $staged
@@ -267,5 +266,5 @@ Remove-Item (Join-Path ([Environment]::GetFolderPath("Desktop")) "PocketDesk.lnk
 Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "PocketDesk" -ErrorAction SilentlyContinue
 
 if (-not $NoStart) { Start-ScheduledTask -TaskName "PocketDesk" }
-Write-Host "  daemon installed in $InstallDir; it starts at logon (Scheduled Task 'PocketDesk')."
+Write-Host "  unelevated daemon installed in $InstallDir; it starts at logon (Scheduled Task 'PocketDesk')."
 Write-Host "  stop it: schtasks /End /TN PocketDesk, or Task Manager > PocketDesk.exe. settings: $env:USERPROFILE\.pocketdesk\config.json"

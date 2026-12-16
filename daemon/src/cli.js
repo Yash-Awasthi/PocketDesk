@@ -357,7 +357,7 @@ if (cmd === "--version" || cmd === "version") {
   const gaps = redModeGaps(true);
   if (gaps.length)
     console.log(
-      `warning: ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`,
+      `warning: ${gaps.join("; ")}; install.ps1 (or daemon\\scripts\\install-service.ps1), elevated by default, fixes it`,
     );
 } else {
   fail(`unknown command: ${cmd}`);

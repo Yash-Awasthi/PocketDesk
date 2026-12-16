@@ -110,9 +110,10 @@ the bundled Node.js, through `run-daemon.ps1`); the Start Menu shortcut then ope
 It downloads the daemon with its own Node.js and ffmpeg, starts it at logon in the background with
 **no tray icon and no window** (the daemon process is `PocketDesk.exe` in Task Manager; stop it with
 `node src/cli.js stop`), adds a **PocketDesk** shortcut to the Start Menu that opens the local
-settings page, and opens the pairing QR. It runs
-with your own rights by default; add `-Protected` to the installer only if you need admin windows
-to be controllable from the phone, because that build can only be stopped by an administrator.
+settings page, and opens the pairing QR. It runs elevated by default so it can control admin
+windows; only an administrator can stop it (Task Manager as administrator, or
+`schtasks /End /TN PocketDesk` as administrator). Pass `-Unelevated` for a per-user install that
+ordinary programs can stop, with no control over elevated windows.
 Scan the QR with the app and you are done. Clicking the shortcut later starts PocketDesk,
 or shows the pairing QR again if it is already running.
 To remove it: **Settings > Apps > Installed apps > PocketDesk > Uninstall**.

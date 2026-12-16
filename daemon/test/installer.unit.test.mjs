@@ -44,13 +44,16 @@ check(
   "the SYSTEM daemon gets its own exe name",
   install.includes("PocketDeskConsoleDaemon.exe") && consoleCs.includes("PocketDeskConsoleDaemon.exe"),
 );
-// Closing the daemon is the point: the default install is an ordinary unelevated per-user task, and
-// elevation is an explicit -Protected flag that states what it costs.
-const DEFAULT = install.slice(install.indexOf("# Default install:"));
-check("the installer offers -Protected as an explicit flag", install.includes("$Protected"));
-check("the default install registers an unelevated per-user task", DEFAULT.includes("-RunLevel Limited"));
+// Elevated is the default (required to control elevated windows); -Unelevated is the explicit
+// opt-out and registers an ordinary per-user task anyone can stop.
+const DEFAULT = install.slice(install.indexOf("# Unelevated install"));
 check(
-  "the default install never asks for elevation",
+  "the installer offers -Unelevated as an explicit opt-out",
+  install.includes("$Unelevated") && install.includes("-not $Unelevated"),
+);
+check("the unelevated opt-out registers an unelevated per-user task", DEFAULT.includes("-RunLevel Limited"));
+check(
+  "the unelevated opt-out never asks for elevation",
   !/-Verb RunAs/.test(DEFAULT) && !/-RunLevel Highest/.test(DEFAULT),
 );
 // A crash may restart the task; a deliberate stop ends the task with a success code, so it is
@@ -60,13 +63,13 @@ const settingsOf = (region) =>
 const defaultSettings = settingsOf(DEFAULT);
 const defaultCode = DEFAULT.replace(/^\s*#.*$/gm, "");
 check(
-  "a crash restarts the default task: the failure-only restart policy is registered",
+  "a crash restarts the unelevated task: the failure-only restart policy is registered",
   defaultSettings.length === 1 &&
     defaultSettings[0].includes("-RestartCount 3") &&
     defaultSettings[0].includes("-RestartInterval (New-TimeSpan -Minutes 1)"),
 );
 check(
-  "the default task arms no explicit-stop restart: no idle or boot restart, no restart on a stop path",
+  "the unelevated task arms no explicit-stop restart: no idle or boot restart, no restart on a stop path",
   !/RestartOnIdle|RestartOnBoot/i.test(install) &&
     !/-RestartCount/.test(DEFAULT.replace(defaultSettings[0], "")) &&
     !/(Stop-ScheduledTask|schtasks \/End)[\s\S]{0,300}?-RestartCount/.test(defaultCode),
@@ -79,11 +82,11 @@ check(
     ),
 );
 check(
-  "the protected install warns that it cannot be stopped by ordinary programs",
+  "the elevated default warns that it cannot be stopped by ordinary programs",
   /cannot be stopped by ordinary programs/i.test(install),
 );
 check(
-  "the launcher reads the protected marker, so only -Protected installs elevate",
+  "the launcher reads the protected marker, so only an elevated install elevates",
   launcherCs.includes("IsProtectedInstall") &&
     launcherCs.includes('Path.Combine(ExeDir, "PocketDesk.ini")') &&
     /if \(!IsProtectedInstall\) \{ StartDaemonDetached\(\); return true; \}/.test(launcherCs) &&
@@ -97,7 +100,7 @@ check(
   ),
 );
 check("the SYSTEM daemon leaves CLI port 4679 to the user daemon", /RH_CLI_PORT=(?!4679)\d+/.test(consoleCs));
-// Only a -Protected install lives in Program Files and runs elevated; the default one runs from the
+// The default install lives in Program Files and runs elevated; the -Unelevated one runs from the
 // user's own folder and needs no admin rights at all.
 check(
   "the protected launcher runs from an admin-only Program Files copy",

@@ -67,7 +67,7 @@ try {
   const degraded = line.startsWith("redmode: on but degraded");
   check(
     "cli warning matches the status gaps",
-    /warning:/.test(armed) === degraded && (!degraded || /install\.ps1 -Protected/.test(armed)),
+    /warning:/.test(armed) === degraded && (!degraded || /install\.ps1/.test(armed)),
   );
   let refused = false;
   try {

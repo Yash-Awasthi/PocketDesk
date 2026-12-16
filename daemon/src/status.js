@@ -134,7 +134,7 @@ export async function statusLines() {
     `ports: ${port} daemon, ${port + 10} loopback page, ${Number(process.env.RH_CLI_PORT) || 4679} cli`,
     `data: ${DATA_DIR}`,
     gaps.length
-      ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`
+      ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 (or daemon\\scripts\\install-service.ps1), elevated by default, fixes it`
       : "redmode: on — capture gating armed",
   ];
   const up = await listening(port);
