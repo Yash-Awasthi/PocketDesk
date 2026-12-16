@@ -259,4 +259,55 @@ check(
   staleAt >= 0 && staleAt < noteAt && cover.slice(staleAt, noteAt).includes("this.coverHwnd = 0"),
 );
 
+// 9. plan1: the monitor gate rolls back. off restores the addon's import slots from the saved
+// originals and verifies each; a repeated off is refused cleanly; teardown calls it.
+const monOff = methodBody("static string Off(IntPtr p", "public static string Run(string action");
+check(
+  "the monitor gate has an off action that restores slots",
+  monOff.includes("WritePointer(p, slots[i], orig)"),
+);
+check("off reads each restored slot back to prove it", monOff.includes("restore_verify"));
+check("a repeated off with no saved page fails cleanly", monOff.includes("no saved originals for this pid"));
+check("the stub page is remembered per pid for off", src.includes("Dictionary<uint, long> Pages"));
+check("teardown drops the monitor gate", src.includes("this._dropMonitorGate()"));
+check("dropping the gate runs monitorgate off", src.includes('action: "off", pid: this.monitorPid'));
+
+// 10. plan2: the monitor gate re-patches on a new pid or window and resets when the window closes.
+check(
+  "the gate re-patches when the pid or window identity changes",
+  src.includes("mg.pid !== this.monitorPid || found !== this.monitorHwnd"),
+);
+check(
+  "a patched gate records the pid and the window",
+  src.includes("this.monitorPid = mg.pid") && src.includes("this.monitorHwnd = found"),
+);
+check("a stale parent forgets the gate", src.includes("this._forgetMonitorGate()"));
+check(
+  "forgetting the gate clears the pid and window",
+  src.includes("this.monitorPid = 0;") && src.includes("this.monitorHwnd = 0;"),
+);
+
+// 11. plan6: the gate picks its stub by the target's bitness instead of failing on 32-bit.
+const gate = methodBody("public static class RHGate", "public static class RHMon");
+check(
+  "a 32-bit target gets the x86 stub, a 64-bit one the x64 stub",
+  gate.includes("wow ? Stub32") && gate.includes("Stub(stub.ToInt64()"),
+);
+check("the bitness comes from IsWow64Process", gate.includes("IsWow64Process(p, out wow)"));
+check("the x86 stub uses 4-byte pointer slots", gate.includes("ptrSize = wow ? 4 : 8"));
+check("the x86 stub has its own call code", gate.includes("CallCode32"));
+check("target_is_32bit survives as an x86 stub failure", gate.includes('"target_is_32bit"'));
+
+// 12. plan3: the sweep obeys machine policy: AllowRemoteControl parks it and re-arms it when allowed.
+const server = fs.readFileSync(path.join(REPO, "daemon", "src", "server.js"), "utf8");
+check(
+  "the sweep starts only when policy allows remote control",
+  server.includes("currentPolicy().AllowRemoteControl.allowed !== false"),
+);
+check(
+  "a policy change re-arms the sweep with the policy and the switch",
+  server.includes("const armed = Boolean(on) && currentPolicy().AllowRemoteControl.allowed !== false") &&
+    server.includes("desktop.watchProtected(armed)"),
+);
+
 finish();

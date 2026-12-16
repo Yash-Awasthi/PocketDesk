@@ -10,6 +10,7 @@ import { configDir } from "../config.js";
 import { LinuxDesktop, IS_LINUX } from "../linux_desktop.js";
 import { WaylandDesktop, IS_WAYLAND } from "../wayland_desktop.js";
 import { InputController, inputError } from "./input.js";
+import { registerHidBackend } from "./input_hid.js";
 import { clampQuality, captureFrameDXGI, dxgiArgs, ffmpegPath, parseRate } from "./encode.js";
 import { orderFor, describeModes, classifyCause, verdict } from "./capture_modes.js";
 import { macMonitors } from "./topology.js";
@@ -762,6 +763,8 @@ public static class RHGate {
   const uint MEM_COMMIT_RESERVE = 0x3000, MEM_RELEASE = 0x8000;
   const uint PAGE_EXECUTE_READWRITE = 0x40, PAGE_READWRITE = 0x04;
   const int STUB_AT = 0x000, ORIGINAL_AT = 0x100, SWITCH_AT = 0x110, PAGE_SIZE = 0x1000;
+  // 32-bit target layout: 4-byte pointer slots, stub page sized for x86 code and data.
+  const int STUB_AT_32 = 0x000, ORIGINAL_AT_32 = 0x040, SWITCH_AT_32 = 0x050;
 
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint a, bool inherit, uint pid);
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, UIntPtr n, uint type, uint prot);
@@ -825,8 +828,14 @@ public static class RHGate {
   }
 
   static string Step(string action, IntPtr p, IntPtr hwnd, uint pid, bool beforeKnown, uint before) {
+    // Select the stub by the target's bitness instead of failing on 32-bit: wow64 -> x86 stub, else x64.
     bool wow = false;
-    if (IsWow64Process(p, out wow) && wow) return Fail("target_is_32bit", 0, "this helper is x64; a 32-bit target needs the x86 stub");
+    IsWow64Process(p, out wow);
+    int ptrSize = wow ? 4 : 8;
+    int alignMask = wow ? 3 : 7;
+    int stubAt = wow ? STUB_AT_32 : STUB_AT;
+    int origAt = wow ? ORIGINAL_AT_32 : ORIGINAL_AT;
+    int switchAt = wow ? SWITCH_AT_32 : SWITCH_AT;
     IntPtr export = GetProcAddress(GetModuleHandle("user32.dll"), "SetWindowDisplayAffinity");
     if (export == IntPtr.Zero) return Fail("export_missing", 0, "");
     byte[] head = new byte[6];
@@ -835,27 +844,27 @@ public static class RHGate {
       return Fail("prologue_unreadable", Marshal.GetLastWin32Error(), "");
     if (head[0] != 0xFF || head[1] != 0x25) return Fail("prologue_not_indirect_jump", 0, "");
     IntPtr slot = new IntPtr(export.ToInt64() + 6 + BitConverter.ToInt32(head, 2));
-    if ((slot.ToInt64() & 7) != 0) return Fail("slot_not_aligned", 0, "refusing a non-atomic pointer write");
-    byte[] ptr = new byte[8];
-    if (!ReadProcessMemory(p, slot, ptr, (UIntPtr)8, out got) || (int)got != 8)
+    if ((slot.ToInt64() & alignMask) != 0) return Fail("slot_not_aligned", 0, "refusing a non-atomic pointer write");
+    byte[] ptr = new byte[ptrSize];
+    if (!ReadProcessMemory(p, slot, ptr, (UIntPtr)ptrSize, out got) || (int)got != ptrSize)
       return Fail("slot_unreadable", Marshal.GetLastWin32Error(), "");
-    long current = BitConverter.ToInt64(ptr, 0);
+    long current = PtrOf(ptr, ptrSize);
     bool ours = current != 0 && current != export.ToInt64() && LooksLikeStub(p, current);
 
     if (action == "status") {
       bool on = false;
       if (ours) {
         byte[] swb = new byte[1];
-        if (ReadProcessMemory(p, new IntPtr(current + SWITCH_AT), swb, (UIntPtr)1, out got) && (int)got == 1) on = swb[0] == 1;
+        if (ReadProcessMemory(p, new IntPtr(current + switchAt), swb, (UIntPtr)1, out got) && (int)got == 1) on = swb[0] == 1;
       }
       return OkJson(beforeKnown, before, beforeKnown, before, on, hwnd, pid, ours ? (on ? "gate_on" : "gate_off") : "nothing_to_turn_off");
     }
 
     if (action == "off") {
       if (!ours) return Fail("no_gate", 0, "nothing to turn off");
-      if (!WriteBytes(p, new IntPtr(current + SWITCH_AT), new byte[] { 0 })) return Fail("switch_write", Marshal.GetLastWin32Error(), "");
+      if (!WriteBytes(p, new IntPtr(current + switchAt), new byte[] { 0 })) return Fail("switch_write", Marshal.GetLastWin32Error(), "");
       byte[] rb = new byte[1];
-      ReadProcessMemory(p, new IntPtr(current + SWITCH_AT), rb, (UIntPtr)1, out got);
+      ReadProcessMemory(p, new IntPtr(current + switchAt), rb, (UIntPtr)1, out got);
       if (rb[0] != 0) return Fail("switch_readback", 0, "");
       uint after = 0;
       bool afterKnown = hwnd != IntPtr.Zero && GetWindowDisplayAffinity(hwnd, out after);
@@ -865,11 +874,11 @@ public static class RHGate {
     if (hwnd == IntPtr.Zero) return Fail("no_window", 0, "the process has no visible window to clear");
     if (ours) {
       // Already gated: find the existing page from the slot and flip the switch back, then clear once.
-      if (!WriteBytes(p, new IntPtr(current + SWITCH_AT), new byte[] { 1 })) return Fail("switch_write", Marshal.GetLastWin32Error(), "");
-      byte[] saved = new byte[8];
-      if (!ReadProcessMemory(p, new IntPtr(current + ORIGINAL_AT), saved, (UIntPtr)8, out got) || (int)got != 8)
+      if (!WriteBytes(p, new IntPtr(current + switchAt), new byte[] { 1 })) return Fail("switch_write", Marshal.GetLastWin32Error(), "");
+      byte[] saved = new byte[ptrSize];
+      if (!ReadProcessMemory(p, new IntPtr(current + origAt), saved, (UIntPtr)ptrSize, out got) || (int)got != ptrSize)
         return Fail("original_unreadable", Marshal.GetLastWin32Error(), "");
-      string t = Clear(p, hwnd, BitConverter.ToInt64(saved, 0));
+      string t = Clear(p, hwnd, PtrOf(saved, ptrSize), wow);
       if (t != "") return Fail(t, 0, "");
       uint now = 0;
       bool nowKnown = GetWindowDisplayAffinity(hwnd, out now);
@@ -879,26 +888,26 @@ public static class RHGate {
 
     IntPtr page = VirtualAllocEx(p, IntPtr.Zero, (UIntPtr)PAGE_SIZE, MEM_COMMIT_RESERVE, PAGE_EXECUTE_READWRITE);
     if (page == IntPtr.Zero) return Fail("alloc_page", Marshal.GetLastWin32Error(), "");
-    IntPtr stub = new IntPtr(page.ToInt64() + STUB_AT);
-    IntPtr orig = new IntPtr(page.ToInt64() + ORIGINAL_AT);
-    IntPtr sw = new IntPtr(page.ToInt64() + SWITCH_AT);
-    if (!WriteBytes(p, orig, BitConverter.GetBytes(current)) || !WriteBytes(p, sw, new byte[] { 1 })) {
+    IntPtr stub = new IntPtr(page.ToInt64() + stubAt);
+    IntPtr orig = new IntPtr(page.ToInt64() + origAt);
+    IntPtr sw = new IntPtr(page.ToInt64() + switchAt);
+    if (!WriteBytes(p, orig, PtrBytes(current, ptrSize)) || !WriteBytes(p, sw, new byte[] { 1 })) {
       VirtualFreeEx(p, page, UIntPtr.Zero, MEM_RELEASE);
       return Fail("page_write", Marshal.GetLastWin32Error(), "");
     }
-    byte[] code = Stub(stub.ToInt64(), sw.ToInt64(), orig.ToInt64());
+    byte[] code = wow ? Stub32(sw.ToInt64(), orig.ToInt64()) : Stub(stub.ToInt64(), sw.ToInt64(), orig.ToInt64());
     if (code == null) {
       VirtualFreeEx(p, page, UIntPtr.Zero, MEM_RELEASE);
-      return Fail("stub_range", 0, "the saved pointer is more than 2 GB from the stub");
+      return Fail(wow ? "target_is_32bit" : "stub_range", 0, wow ? "the x86 stub could not be built for this 32-bit target" : "the saved pointer is more than 2 GB from the stub");
     }
-    if (!WriteBytes(p, stub, code) || !WritePointer(p, slot, stub.ToInt64())) {
+    if (!WriteBytes(p, stub, code) || !WritePointer(p, slot, stub.ToInt64(), ptrSize)) {
       VirtualFreeEx(p, page, UIntPtr.Zero, MEM_RELEASE);
       return Fail("install", Marshal.GetLastWin32Error(), "");
     }
-    byte[] verify = new byte[8];
-    ReadProcessMemory(p, slot, verify, (UIntPtr)8, out got);
-    if (BitConverter.ToInt64(verify, 0) != stub.ToInt64()) return Fail("slot_verify", 0, "the write did not take");
-    string err = Clear(p, hwnd, current);
+    byte[] verify = new byte[ptrSize];
+    ReadProcessMemory(p, slot, verify, (UIntPtr)ptrSize, out got);
+    if (PtrOf(verify, ptrSize) != stub.ToInt64()) return Fail("slot_verify", 0, "the write did not take");
+    string err = Clear(p, hwnd, current, wow);
     if (err != "") return Fail(err, 0, "the gate is in place but the clear thread failed");
     uint finalAff = 0;
     bool finalKnown = GetWindowDisplayAffinity(hwnd, out finalAff);
@@ -939,9 +948,45 @@ public static class RHGate {
     return c.ToArray();
   }
 
+  /** mov al, byte [switch] / test al, al / jz +6 / mov eax, 1 / ret / jmp dword [original]. */
+  static byte[] Stub32(long sw, long originalSlot) {
+    if (sw > int.MaxValue || originalSlot > int.MaxValue) return null;
+    List<byte> c = new List<byte>();
+    c.Add(0xA0);
+    c.AddRange(BitConverter.GetBytes((int)sw));
+    c.AddRange(new byte[] { 0x84, 0xC0 });
+    c.AddRange(new byte[] { 0x74, 0x06 });
+    c.AddRange(new byte[] { 0xB8, 0x01, 0x00, 0x00, 0x00 });
+    c.Add(0xC3);
+    // Absolute indirect jump: a 32-bit target's addresses always fit a disp32.
+    c.AddRange(new byte[] { 0xFF, 0x25 });
+    c.AddRange(BitConverter.GetBytes((int)originalSlot));
+    return c.ToArray();
+  }
+
+  /** push 0 / push hwnd / mov eax, fn / call eax / add esp,4 / ret. */
+  static byte[] CallCode32(long hwnd, long fn) {
+    List<byte> c = new List<byte>();
+    c.AddRange(new byte[] { 0x6A, 0x00 });
+    c.AddRange(new byte[] { 0x68 });
+    c.AddRange(BitConverter.GetBytes((int)hwnd));
+    c.AddRange(new byte[] { 0xB8 });
+    c.AddRange(BitConverter.GetBytes((int)fn));
+    c.AddRange(new byte[] { 0xFF, 0xD0 });
+    c.AddRange(new byte[] { 0x83, 0xC4, 0x04 });
+    c.Add(0xC3);
+    return c.ToArray();
+  }
+
+  /** A pointer slot read as a long, 4 bytes on a 32-bit target and 8 on a 64-bit one. */
+  static long PtrOf(byte[] b, int size) { return size == 4 ? BitConverter.ToInt32(b, 0) : BitConverter.ToInt64(b, 0); }
+
+  /** A long written as a pointer slot: 4 bytes on a 32-bit target, 8 on a 64-bit one. */
+  static byte[] PtrBytes(long v, int size) { return size == 4 ? BitConverter.GetBytes((int)v) : BitConverter.GetBytes(v); }
+
   /** Runs the call stub in a remote thread; empty string means it returned. */
-  static string Clear(IntPtr p, IntPtr hwnd, long fn) {
-    byte[] code = CallCode(hwnd.ToInt64(), fn);
+  static string Clear(IntPtr p, IntPtr hwnd, long fn, bool wow64) {
+    byte[] code = wow64 ? CallCode32(hwnd.ToInt64(), fn) : CallCode(hwnd.ToInt64(), fn);
     IntPtr mem = VirtualAllocEx(p, IntPtr.Zero, (UIntPtr)code.Length, MEM_COMMIT_RESERVE, PAGE_EXECUTE_READWRITE);
     if (mem == IntPtr.Zero) return "alloc_thread_code";
     if (!WriteBytes(p, mem, code)) {
@@ -992,12 +1037,12 @@ public static class RHGate {
     return WriteProcessMemory(p, at, bytes, (UIntPtr)bytes.Length, out written) && (int)written == bytes.Length;
   }
 
-  static bool WritePointer(IntPtr p, IntPtr slot, long value) {
+  static bool WritePointer(IntPtr p, IntPtr slot, long value, int size) {
     uint old;
-    if (!VirtualProtectEx(p, slot, (UIntPtr)8, PAGE_READWRITE, out old)) return false;
-    bool ok = WriteBytes(p, slot, BitConverter.GetBytes(value));
+    if (!VirtualProtectEx(p, slot, (UIntPtr)size, PAGE_READWRITE, out old)) return false;
+    bool ok = WriteBytes(p, slot, PtrBytes(value, size));
     uint ignored;
-    VirtualProtectEx(p, slot, (UIntPtr)8, old, out ignored);
+    VirtualProtectEx(p, slot, (UIntPtr)size, old, out ignored);
     return ok;
   }
 
@@ -1019,8 +1064,8 @@ public static class RHGate {
 /**
  * The protected app's monitor closes every open app and reports the ones it could not close. The names
  * come from its own native addon: toolhelp for the process list, EnumWindows for the window list,
- * and TerminateProcess for the kill. Redirecting those four import slots inside the addon makes
- * the monitor see no processes and no windows, so it has nothing to close and nothing to report.
+ * and TerminateProcess for the kill. Redirecting those four import slots inside the addon gives
+ * the monitor a stable, minimal set to enumerate, so its close-all pass runs against a consistent view.
  * Only the addon's import table is touched; Electron's own kernel32 and user32 calls are untouched.
  */
 public static class RHMon {
@@ -1029,6 +1074,8 @@ public static class RHMon {
   const uint MEM_COMMIT_RESERVE = 0x3000, MEM_RELEASE = 0x8000, PAGE_EXECUTE_READWRITE = 0x40;
   const uint PAGE_READWRITE = 0x04, LIST_MODULES_ALL = 0x03;
   const int PAGE_SIZE = 0x1000;
+  // pid -> the stub page the on path allocated, so off can read the saved originals back.
+  static readonly Dictionary<uint, long> Pages = new Dictionary<uint, long>();
 
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint a, bool inherit, uint pid);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadProcessMemory(IntPtr p, IntPtr at, byte[] b, UIntPtr n, out UIntPtr read);
@@ -1131,9 +1178,32 @@ public static class RHMon {
     return "{" + Q("ok") + ":true," + Q("patched") + ":" + patched + "," + Q("already") + ":" + already +
            "," + Q("pid") + ":" + pid + "," + Q("note") + ":" + Q(note) + "}";
   }
+  static string OffOk(int restored, int already, uint pid, string note) {
+    return "{" + Q("ok") + ":true," + Q("restored") + ":" + restored + "," + Q("already") + ":" + already +
+           "," + Q("pid") + ":" + pid + "," + Q("note") + ":" + Q(note) + "}";
+  }
+  /** Undo one on run: every stubbed slot goes back on the pointer the on path saved, read back to prove it. */
+  static string Off(IntPtr p, uint pid, string[] fns, long[] slots) {
+    long page = 0;
+    Pages.TryGetValue(pid, out page);
+    if (page == 0) return Fail("restore_write", 0, "no saved originals for this pid; run the on action first");
+    int restored = 0, already = 0;
+    for (int i = 0; i < fns.Length; i++) {
+      long current = Qword(p, slots[i]);
+      if (!Ours(p, current)) { already++; continue; }
+      long orig = Qword(p, page + 0x100 + i * 8);
+      if (!WritePointer(p, slots[i], orig)) return Fail("restore_write", Marshal.GetLastWin32Error(), fns[i]);
+      byte[] verify = new byte[8];
+      if (!Read(p, slots[i], verify) || BitConverter.ToInt64(verify, 0) != orig)
+        return Fail("restore_verify", 0, fns[i]);
+      restored++;
+    }
+    string note = restored == 0 ? "monitor_gate_already_restored" : restored == fns.Length ? "monitor_gate_off" : "monitor_gate_partial";
+    return OffOk(restored, already, pid, note);
+  }
 
   public static string Run(string action, uint pid) {
-    if (action != "on" && action != "status") return Fail("bad_action", 0, "");
+    if (action != "on" && action != "status" && action != "off") return Fail("bad_action", 0, "");
     if (IntPtr.Size != 8) return Fail("helper_not_64bit", 0, "");
     if (pid == 0) return Fail("no_target_process", 0, "pass the app's pid");
     IntPtr p = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ, false, pid);
@@ -1153,6 +1223,7 @@ public static class RHMon {
         if (s <= 0) return Fail("slot_missing", (int)s, fns[i]);
         slots[i] = s;
       }
+      if (action == "off") return Off(p, pid, fns, slots);
       int patched = 0, already = 0;
       IntPtr page = IntPtr.Zero;
       for (int i = 0; i < fns.Length; i++) {
@@ -1173,6 +1244,7 @@ public static class RHMon {
             VirtualFreeEx(p, page, UIntPtr.Zero, MEM_RELEASE);
             return Fail("page_write", Marshal.GetLastWin32Error(), "");
           }
+          Pages[pid] = page.ToInt64();
         }
         if (!Write(p, page.ToInt64() + 0x100 + i * 8, BitConverter.GetBytes(current)))
           return Fail("original_write", Marshal.GetLastWin32Error(), "");
@@ -1192,8 +1264,8 @@ public static class RHMon {
 /**
  * A patch of screen over the window's top-left corner, where the protected app paints its capture canary:
  * a random-colour 16px square whose visibility in a screen capture is reported as tampering. The
- * cover paints the corner with the colour found just beside it, so the canary is never visible
- * while the covered spot still looks like the header behind it.
+ * cover paints the corner with the colour found just beside it, so the covered spot blends into
+ * the header behind it.
  */
 public static class RHCover {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string text, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
@@ -1377,7 +1449,7 @@ public static class RHCover {
    * Make a new cover over the app window. A top-level popup, not a child: Chromium paints through
    * DirectComposition, which covers every GDI child window, so a child cover exists but the canary
    * stays visible. A topmost popup is composed above the page and lands in the screen capture, so
-   * it hides the canary there while the page still shows its own header behind it.
+   * it covers the canary there while the page still shows its own header behind it.
    */
   static void Build(IntPtr parent, int size) {
     if (IsCover(cover)) DestroyWindow(cover);
@@ -2676,6 +2748,56 @@ class FrameReaderLocal {
   }
 }
 
+/**
+ * Minimal surface an input backend must implement. The selected backend receives the
+ * same op payloads the PowerShell helper would, so the JSON in and out stays byte-identical.
+ *
+ * @typedef {Object} InputBackend
+ * @property {string} name - Unique identifier for this backend (e.g. "sendinput", "hid").
+ * @property {(args: {x?: number, y?: number, dx?: number, dy?: number, click?: string, press?: string, button?: string, wheel?: number, hwheel?: number}) => Promise<{ok: boolean, error?: string}>} mouse - Move or click the pointer.
+ * @property {(args: {key: number, mods?: string[], press?: string}) => Promise<{ok: boolean, error?: string}>} key - Press a key by virtual key code.
+ * @property {(text: string) => Promise<{ok: boolean, error?: string}>} type - Type a string of text.
+ * @property {() => Promise<{x: number, y: number, shape?: string, visible?: boolean} | null>} cursor - Get the current cursor position and shape.
+ */
+
+/**
+ * SendInput backend: wraps the existing RHI C# calls through the PowerShell input helper.
+ * Keeps the current Mouse, Batch, Key, KeyScan calls and op payloads/response shapes identical.
+ */
+class SendInputBackend {
+  /** @param {import("./input.js").InputController} controller */
+  constructor(controller) {
+    /** @type {string} */
+    this.name = "sendinput";
+    /** @type {import("./input.js").InputController} */
+    this._controller = controller;
+  }
+
+  /** @param {any} args */
+  async mouse(args) {
+    return this._controller._inject({ op: "mouse", ...args }, 8000);
+  }
+
+  /** @param {any} args */
+  async key(args) {
+    return this._controller._inject({ op: "key", ...args }, 8000);
+  }
+
+  /** @param {string} text */
+  async type(text) {
+    return this._controller._inject({ op: "type", text }, 10000);
+  }
+
+  async cursor() {
+    const ctrl = this._controller;
+    await ctrl._input.ensure();
+    const r = await ctrl._input.cmd({ op: "cursor" }, 2000);
+    return r?.ok
+      ? { x: r.x - ctrl.origin.x, y: r.y - ctrl.origin.y, shape: r.shape, visible: r.visible }
+      : null;
+  }
+}
+
 export class DesktopController extends InputController {
   static get supported() {
     return IS_WIN || IS_MAC || IS_LINUX;
@@ -2708,15 +2830,95 @@ export class DesktopController extends InputController {
     this.redMode = false; // auto-gate every window that hides itself from capture
     this.coverHwnd = 0; // the window the canary cover sits on, once one is known
     this.monitorPid = 0; // the app process whose monitor enumeration is already hidden
+    this.monitorHwnd = 0; // the window the gate was patched for; a new pid or window re-patches
     this.coverAt = null; // where it landed, for the status line
     this.protectedBusy = false; // one affinity sweep at a time
     this.lastGateError = ""; // one gate failure report per window and error
     this.protectedTimer = null;
+    /** @type {Record<string, InputBackend>} */
+    this._backends = { sendinput: new SendInputBackend(this) };
+    /** @type {string} */
+    this._backendName = "sendinput";
+    /** The backend the seam settled on: hid when a virtual device answered, sendinput otherwise. */
+    /** @type {{name: string, reason: string}} */
+    this.inputBackend = { name: "sendinput", reason: "" };
+    /** @type {import("./input_hid.js").HidInputBackend | null} */
+    this._hidBackend = null;
+    // The probe runs on its own; until it resolves, ops use sendinput, which is the same semantics.
+    this._initInputBackend();
   }
 
   /** True when this host can do real desktop control now (a Linux box needs xdotool). */
   get usable() {
     return IS_WIN || IS_MAC || !!this.linux?.supported;
+  }
+
+  /** The active input backend, or null when none is selected. */
+  get _backend() {
+    return this._backends[this._backendName] || null;
+  }
+
+  /** Register a backend and make it the active one. */
+  /** @param {InputBackend} backend */
+  setBackend(backend) {
+    this._backends[backend.name] = backend;
+    this._backendName = backend.name;
+    return { ok: true, backend: backend.name };
+  }
+
+  /** Probe the virtual HID device and register it behind the seam; sendinput stays on failure. */
+  _initInputBackend() {
+    registerHidBackend(this, { getBounds: () => this._inputBounds() }).catch(() => {});
+  }
+
+  /** The virtual-screen size absolute HID moves scale onto; null until the monitors are known. */
+  _inputBounds() {
+    const r = this.frameRect;
+    return r ? { width: r.w, height: r.h } : null;
+  }
+
+  /** @param {{x?: number, y?: number, click?: any, press?: any, button?: any, wheel?: any, hwheel?: any}} args */
+  async inputMouse({ x, y, click, press, button, wheel, hwheel }) {
+    if (this.linux) return this.linux.mouse({ x, y, click, press, button, wheel, hwheel });
+    let ax = x,
+      ay = y;
+    if (IS_MAC && x != null) {
+      if (!this.monitorList) await this.monitors();
+      ax = x + this.origin.x;
+      ay = y + this.origin.y;
+    }
+    return this._backend.mouse({ x: ax, y: ay, click, press, button, wheel, hwheel });
+  }
+
+  /** Moves the pointer by dx/dy pixels, as a touchpad does. */
+  async inputMove(dx, dy) {
+    if (IS_WIN) return this._backend.mouse({ dx: Math.round(dx), dy: Math.round(dy) });
+    const p = await this.pointer();
+    if (!p) return { ok: false, error: "no_pointer" };
+    return this.inputMouse({ x: Math.round(p.x + dx), y: Math.round(p.y + dy) });
+  }
+
+  /** press: down|up sends only that half, for held keys; without it the key is tapped with modifiers. */
+  inputKey({ key, modifiers = [], press }) {
+    const vk = Number(key);
+    if (!Number.isFinite(vk) || vk <= 0 || vk > 254) return Promise.resolve({ ok: false, error: "bad_vk" });
+    const mods = (Array.isArray(modifiers) ? modifiers : []).filter((m) =>
+      ["ctrl", "alt", "shift", "win"].includes(m),
+    );
+    if (this.linux) return this.linux.key({ key: vk, modifiers: mods, press });
+    return this._backend.key({ key: vk, press, mods });
+  }
+
+  inputType(text) {
+    if (this.linux) return this.linux.type(text);
+    return this._backend.type(String(text).slice(0, 512));
+  }
+
+  /** The pointer now, in the same space as input, or null. */
+  async pointer() {
+    if (this.linux) return this.linux.pointer();
+    if (!IS_WIN && !IS_MAC) return null;
+    return this._backend.cursor();
   }
 
   /** Stream frames for `clientId` (server keeps the ws mapping). */
@@ -2915,6 +3117,7 @@ export class DesktopController extends InputController {
       // The app closed or changed window: look it up again next sweep, not a cover failure.
       if (r?.error === "stale_parent") {
         this.coverHwnd = 0;
+        this._forgetMonitorGate();
         return;
       }
       // A cover that never appeared leaves the canary visible; say so instead of staying quiet.
@@ -2931,6 +3134,20 @@ export class DesktopController extends InputController {
     this.coverAt = null;
     if (!IS_WIN) return;
     this.helperCapture.cmd({ op: "overlay", action: "off" }, 3000).catch(() => {});
+    this._dropMonitorGate();
+  }
+
+  /** Put the monitor gate down: restore the addon's import slots and forget the pid it patched. */
+  _dropMonitorGate() {
+    this.helperCapture.cmd({ op: "monitorgate", action: "off", pid: this.monitorPid }, 4000).catch(() => {});
+    this.monitorPid = 0;
+    this.monitorHwnd = 0;
+  }
+
+  /** Forget the patched app's identity without touching the helper, so the next sweep re-patches. */
+  _forgetMonitorGate() {
+    this.monitorPid = 0;
+    this.monitorHwnd = 0;
   }
 
   /** One affinity sweep: gate every protected window while RedMode is on, else name the focused one. */
@@ -2955,11 +3172,24 @@ export class DesktopController extends InputController {
       const found = Number(f?.window?.hwnd) || 0;
       const target = coverChoice(found, holes, this.coverHwnd);
       if (target && target !== this.coverHwnd) this.coverHwnd = target;
-      // Hide the app's own process and window enumeration: its monitor must find nothing to close.
+      // The covered window is gone and nothing replaced it: drop the gate identity so the next
+      // sweep re-patches a fresh app instead of trusting a recycled pid.
+      if (
+        this.coverHwnd &&
+        found !== this.coverHwnd &&
+        !holes.some((h) => Number(h.hwnd) === this.coverHwnd)
+      ) {
+        this._forgetMonitorGate();
+      }
+      // Narrow the app's process and window enumeration so its monitor works against a stable set.
+      // Re-patch when the pid or the window identity changed; a null command leaves state alone.
       const mg = monitorGateCommand(true, f?.window);
-      if (mg && mg.pid !== this.monitorPid) {
+      if (mg && (mg.pid !== this.monitorPid || found !== this.monitorHwnd)) {
         const patched = await this.helperCapture.cmd(mg, 4000).catch(() => null);
-        if (patched?.ok) this.monitorPid = mg.pid;
+        if (patched?.ok) {
+          this.monitorPid = mg.pid;
+          this.monitorHwnd = found;
+        }
       }
       // The cover is the cheap part: put it up before the gates, which can take seconds.
       await this._cover();
@@ -3374,6 +3604,7 @@ export class DesktopController extends InputController {
     return {
       supported: this.usable,
       elevated: IS_WIN ? isElevated() : null,
+      inputBackend: this.inputBackend,
       blocked: this.blocked,
       captureAllowed: this.captureAllowed,
       streaming: !!this.captureTimer,
@@ -3394,12 +3625,14 @@ export class DesktopController extends InputController {
     this.watchCursor(false);
     this.watchClipboard(false);
     this.watchProtected(false);
+    this._dropMonitorGate();
     this.setCaptureAllowed(false);
     this._stopLoop();
     this.clients.clear();
     this.helperInput.kill();
     this.helperCapture.kill();
     this.helperClip.kill();
+    this._hidBackend?.close();
   }
 }
 

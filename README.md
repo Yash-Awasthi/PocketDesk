@@ -9,7 +9,7 @@
 [![WebSocket](https://img.shields.io/badge/Protocol-WebSocket-orange.svg)](#protocol-v1)
 [![Android](https://img.shields.io/badge/Android-Kotlin-purple.svg)](https://developer.android.com)
 [![Plugins](https://img.shields.io/badge/Plugins-4-blueviolet.svg)](#plugin-system)
-[![Tests](https://img.shields.io/badge/Tests-106%20files-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-107%20files-brightgreen.svg)](#testing)
 
 **No cloud. No accounts. Your machine, your data, your agents.**
 
@@ -712,6 +712,17 @@ PocketDesk/
 - **Two-factor pairing**: optional authenticator code before the master token can pair a new device; paired devices keep their own tokens.
 - **At the PC**: a red frame and a viewer bar show when someone is connected; with *Ask before someone views this PC* on, the Allow button ignores keys for the first 1.5 s so typing cannot approve by accident.
 - **No open ports**: Reach the PC over LAN or iroh. **Do not** port-forward to the internet — the protocol has full shell control of your PC.
+
+### Responsible use
+
+PocketDesk is a remote-control tool: it can stream a screen, inject input and lend a
+camera. Use it only on machines you own or are responsible for, and only for your own
+work. **Do not use it during a proctored assessment, interview, or exam**, and do not
+use it to drive another person's session — that is cheating, and it breaks the platform's
+terms even where the platform cannot see it. PocketDesk deliberately stays visible to
+the machine it runs on, so the owner can block or stop it; the audit of what the tool
+could be misused for, and the guardrails that follow from it, are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 

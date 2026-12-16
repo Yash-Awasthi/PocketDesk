@@ -106,6 +106,12 @@ check(
   /no-evasion\.test\.mjs/.test(contributing),
 );
 
+// The README's Responsible use section, restored after 1c612b0 dropped it, states the rule where
+// a user reads it (the INTEGRITY.md link it carried moved to CONTRIBUTING.md).
+const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
+check("README has a Responsible use section", /^### Responsible use$/m.test(readme));
+check("README prohibits proctored use", /proctored assessment/i.test(readme));
+
 // The same rule in the frame: the virtual webcam is off until someone asks for it, and every
 // frame it does publish names the phone and the UTC time, so a recording shows both.
 {

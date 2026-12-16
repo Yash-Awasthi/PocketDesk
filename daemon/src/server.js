@@ -28,7 +28,7 @@ import * as scheduler from "./scheduler.js";
 import * as approvalGuard from "./approval_guard.js";
 import * as statsUsage from "./stats_usage.js";
 import * as devices from "./devices.js";
-import { refusalFor } from "./policy.js";
+import { currentPolicy, refusalFor } from "./policy.js";
 import { EVENT_IDS, logEvent } from "./eventlog.js";
 import * as totp from "./totp.js";
 import * as pairing_budget from "./pairing_budget.js";
@@ -755,7 +755,9 @@ export function start(config, { onTokenRotated } = {}) {
   // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the
   // whole daemon life: stopping it when the last viewer leaves would leave the app unprotected, and
   // its capture canary would report the missing cover even though nothing is being mirrored.
-  desktop.watchProtected(true);
+  // Machine policy decides whether the sweep runs at all: AllowRemoteControl set to 0 parks the
+  // gate/cover sweep, while RedMode itself stays native. The onRemoteChange hook below re-arms it.
+  if (currentPolicy().AllowRemoteControl.allowed !== false) desktop.watchProtected(true);
   const clippy = new Clippy();
   // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works)
   // and is pushed to every connected viewer as clippy_copy with the window it came from.
@@ -790,6 +792,11 @@ export function start(config, { onTokenRotated } = {}) {
         try {
           ws.close(4100, "remote access is switched off on the PC");
         } catch {}
+    // The sweep obeys the master switch and machine policy alike: parked when either says off,
+    // which drops the cover and monitor gate via _dropCover; re-armed when both allow.
+    const armed = Boolean(on) && currentPolicy().AllowRemoteControl.allowed !== false;
+    desktop.redMode = armed;
+    desktop.watchProtected(armed);
   };
   const recorder = new Recorder();
   const desktopWatchers = new Set();
