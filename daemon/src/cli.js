@@ -359,7 +359,7 @@ if (cmd === "--version" || cmd === "version") {
 } else if (cmd === "redmode") {
   if (id && id !== "on") fail("redmode is always on: there is no separate mode");
   console.log("redmode: on — built in, always armed");
-  // On is not the same as the bypass working: say what is still missing.
+  // On is not the same as the gating working: say what is still missing.
   const { redModeGaps } = await import("./status.js");
   const gaps = redModeGaps(true);
   if (gaps.length)

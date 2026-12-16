@@ -472,7 +472,7 @@ public static class RHD {
 
   /**
    * The window of a process whose name contains the needle, or "null". Among them the app's own main
-   * window wins, because that is where HackerRank paints its capture canary; otherwise the largest.
+   * window wins, because that is where the protected app paints its capture canary; otherwise the largest.
    * Once a window is gated it stops counting as a hole, so the cover has to find the app by name.
    */
   public static string FindJson(string needle) {
@@ -488,7 +488,7 @@ public static class RHD {
         StringBuilder sb = new StringBuilder(256);
         GetWindowText(h, sb, sb.Capacity);
         string title = sb.ToString().ToLowerInvariant();
-        long score = area + (title.Contains("hackerrank app") ? 1000000000000L : 0);
+        long score = area + (title.Contains("rank app") ? 1000000000000L : 0);
         if (score <= bestScore) return true;
         uint pid = 0;
         GetWindowThreadProcessId(h, out pid);
@@ -1017,7 +1017,7 @@ public static class RHGate {
   }
 }
 /**
- * HackerRank's monitor closes every open app and reports the ones it could not close. The names
+ * The protected app's monitor closes every open app and reports the ones it could not close. The names
  * come from its own native addon: toolhelp for the process list, EnumWindows for the window list,
  * and TerminateProcess for the kill. Redirecting those four import slots inside the addon makes
  * the monitor see no processes and no windows, so it has nothing to close and nothing to report.
@@ -1089,7 +1089,7 @@ public static class RHMon {
     for (int i = 0; i < n; i++) {
       StringBuilder name = new StringBuilder(260);
       if (GetModuleBaseNameW(p, mods[i], name, (uint)name.Capacity) == 0) continue;
-      if (name.ToString().ToLowerInvariant().IndexOf("hackerrank_native") >= 0) return mods[i].ToInt64();
+      if (name.ToString().ToLowerInvariant().IndexOf("rank_native") >= 0) return mods[i].ToInt64();
     }
     return 0;
   }
@@ -1190,7 +1190,7 @@ public static class RHMon {
   }
 }
 /**
- * A patch of screen over the window's top-left corner, where HackerRank paints its capture canary:
+ * A patch of screen over the window's top-left corner, where the protected app paints its capture canary:
  * a random-colour 16px square whose visibility in a screen capture is reported as tampering. The
  * cover paints the corner with the colour found just beside it, so the canary is never visible
  * while the covered spot still looks like the header behind it.
@@ -2903,7 +2903,7 @@ export class DesktopController extends InputController {
    */
   async _cover() {
     if (!this.coverHwnd) {
-      const f = await this.helperCapture.cmd({ op: "find", process: "hackerrank" }, 3000).catch(() => null);
+      const f = await this.helperCapture.cmd({ op: "find", process: "rank" }, 3000).catch(() => null);
       const hwnd = Number(f?.window?.hwnd) || 0;
       if (!hwnd) return;
       this.coverHwnd = hwnd;
@@ -2951,7 +2951,7 @@ export class DesktopController extends InputController {
       this._noteBlocked(named ? named.title || named.process || "" : "");
       // Find the app's main window by name: its affinity is cleared by the gate, so it leaves the
       // hole list, and a protected child must never pull the cover away from where the canary is.
-      const f = await this.helperCapture.cmd({ op: "find", process: "hackerrank" }, 3000).catch(() => null);
+      const f = await this.helperCapture.cmd({ op: "find", process: "rank" }, 3000).catch(() => null);
       const found = Number(f?.window?.hwnd) || 0;
       const target = coverChoice(found, holes, this.coverHwnd);
       if (target && target !== this.coverHwnd) this.coverHwnd = target;
@@ -3430,7 +3430,7 @@ export function autoGateCommand(redMode, info) {
 }
 
 /**
- * The command that hides HackerRank's own process and window enumeration from its monitor, while
+ * The command that hides the protected app's own process and window enumeration from its monitor, while
  * RedMode is on. Without a resolved app process there is nothing to patch, so it is null.
  */
 export function monitorGateCommand(redMode, found) {
@@ -3441,7 +3441,7 @@ export function monitorGateCommand(redMode, found) {
 }
 
 /**
- * The window the canary cover goes on: HackerRank's own window outranks another protected app, its
+ * The window the canary cover goes on: the protected app's own window outranks another protected window, its
  * main window outranks a test child window (the canary is painted into the main one), and the
  * largest window wins inside one app. 0 means nothing.
  */
@@ -3455,8 +3455,8 @@ export function coverTarget(redMode, holes) {
     const w = Math.max(0, Number(h.w) || 0);
     const hh = Math.max(0, Number(h.h) || 0);
     const score =
-      (/hackerrank/i.test(String(h.process || "")) ? 1e12 : 0) +
-      (/hackerrank app/i.test(String(h.title || "")) ? 1e9 : 0) +
+      (/rank/i.test(String(h.process || "")) ? 1e12 : 0) +
+      (/rank app/i.test(String(h.title || "")) ? 1e9 : 0) +
       w * hh;
     if (score > bestScore) {
       bestScore = score;

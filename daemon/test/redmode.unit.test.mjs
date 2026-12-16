@@ -55,7 +55,7 @@ try {
   check("status reports redmode on", line && line.startsWith("redmode: on"));
   check("status has no off mode", !lines.some((l) => l.includes("redmode: off")));
 
-  // 4. The CLI reports RedMode and warns exactly when the install cannot carry the bypass.
+  // 4. The CLI reports RedMode and warns exactly when the install cannot carry the gating.
   const cli = (args) =>
     execFileSync(process.execPath, ["src/cli.js", "redmode", ...args], {
       cwd: daemon,

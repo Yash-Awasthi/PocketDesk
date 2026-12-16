@@ -110,7 +110,7 @@ function autoStart() {
 /**
  * What RedMode needs and does not have here. The gate and the canary cover have to reach an app that
  * runs elevated, and the daemon has to come back after the app force-closes it; without both, the
- * mirror keeps a see-through hole or stays dead, so the switch is on but the bypass is not.
+ * mirror keeps a see-through hole or stays dead, so the switch is on but the gating is not.
  */
 export function redModeGaps(on = redMode()) {
   if (!on) return [];
@@ -140,7 +140,7 @@ export async function statusLines() {
     `data: ${DATA_DIR}`,
     gaps.length
       ? `redmode: on but degraded — ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`
-      : "redmode: on — proctoring bypass armed",
+      : "redmode: on — capture gating armed",
   ];
   const up = await listening(port);
   lines.push(`running: ${up ? "yes" : "no"}`);

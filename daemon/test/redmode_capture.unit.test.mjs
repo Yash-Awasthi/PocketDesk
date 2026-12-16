@@ -12,7 +12,7 @@ import {
 } from "../src/desktop/capture.js";
 
 // 1. The gate decision for the focused window.
-const on = autoGateCommand(true, { blocked: "HackerRank", hwnd: 123, pid: 456 });
+const on = autoGateCommand(true, { blocked: "Protected app", hwnd: 123, pid: 456 });
 check("arms a gate for the blocked window", on?.op === "gate" && on.action === "on");
 check("targets the window handle and process", on?.hwnd === 123 && on?.pid === 456);
 check("null when RedMode is off", autoGateCommand(false, { blocked: "x", hwnd: 1, pid: 2 }) === null);
@@ -29,7 +29,7 @@ check("no monitor gate for a null window", monitorGateCommand(true, null) === nu
 
 // 2. Every protected window on screen gets its own gate: the app keeps its hole while focus moves.
 const two = gateCommands(true, [
-  { hwnd: 10, pid: 20, title: "HackerRank" },
+  { hwnd: 10, pid: 20, title: "Protected app" },
   { hwnd: 11, pid: 20, title: "monitor" },
 ]);
 check("gates each protected window", two.length === 2);
@@ -66,24 +66,24 @@ check("holes are visible windows with a capture affinity", src.includes("a != 1 
 
 // 5. The canary cover: a random-colour square in the top-left corner of the app's own screen captures.
 check(
-  "covers HackerRank over a larger other app",
+  "covers the protected app over a larger other app",
   coverTarget(true, [
     { hwnd: 1, process: "game", w: 3000, h: 2000 },
-    { hwnd: 2, process: "HackerRank", w: 800, h: 600 },
+    { hwnd: 2, process: "RankApp", w: 800, h: 600 },
   ]) === 2,
 );
 check(
   "covers the main window, not a smaller sibling",
   coverTarget(true, [
-    { hwnd: 1, process: "HackerRank", w: 200, h: 200 },
-    { hwnd: 2, process: "HackerRank", w: 800, h: 600 },
+    { hwnd: 1, process: "RankApp", w: 200, h: 200 },
+    { hwnd: 2, process: "RankApp", w: 800, h: 600 },
   ]) === 2,
 );
 check(
   "covers the window that paints the canary, not a bigger test child window",
   coverTarget(true, [
-    { hwnd: 1, process: "HackerRank", title: "HackerRank Test", w: 1920, h: 1040 },
-    { hwnd: 2, process: "HackerRank", title: "HackerRank App", w: 1200, h: 800 },
+    { hwnd: 1, process: "RankApp", title: "Rank Test", w: 1920, h: 1040 },
+    { hwnd: 2, process: "RankApp", title: "Rank App", w: 1200, h: 800 },
   ]) === 2,
 );
 check("no cover when RedMode is off", coverTarget(false, [{ hwnd: 1 }]) === 0);
@@ -96,12 +96,12 @@ const bigHole = { hwnd: 7, process: "game", w: 3000, h: 2000 };
 check("a found window wins over a larger hole", coverChoice(9, [bigHole], 0) === 9);
 check(
   "a missing find keeps the window already covered",
-  coverChoice(0, [{ hwnd: 5, process: "HackerRank", title: "HackerRank Test", w: 40, h: 40 }], 9) === 9,
+  coverChoice(0, [{ hwnd: 5, process: "RankApp", title: "Rank Test", w: 40, h: 40 }], 9) === 9,
 );
 check("no find and nothing covered means no cover", coverChoice(0, [], 0) === 0);
 check(
   "the first sweep falls back to the protected holes",
-  coverChoice(0, [{ hwnd: 5, process: "HackerRank", w: 800, h: 600 }], 0) === 5,
+  coverChoice(0, [{ hwnd: 5, process: "RankApp", w: 800, h: 600 }], 0) === 5,
 );
 
 // 7. Exact helper-source contracts: pull one method out so a stray match elsewhere cannot pass.
@@ -244,7 +244,7 @@ check("the cover goes up before the gate loop", coverAt >= 0 && gatesAt > coverA
 check("the sweep keeps running with no viewer in RedMode", src.includes("on || this.redMode"));
 check(
   "the sweep finds the app by name after its hole is cleared",
-  src.includes('op: "find", process: "hackerrank"'),
+  src.includes('op: "find", process: "rank"'),
 );
 
 const cover = methodBody("async _cover() {", "_dropCover()");
