@@ -362,7 +362,10 @@ if (cmd === "--version" || cmd === "version") {
   // On is not the same as the bypass working: say what is still missing.
   const { redModeGaps } = await import("./status.js");
   const gaps = redModeGaps(true);
-  if (gaps.length) console.log(`warning: ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`);
+  if (gaps.length)
+    console.log(
+      `warning: ${gaps.join("; ")}; install.ps1 -Protected, or daemon\\scripts\\install-service.ps1 -Protected, fixes it`,
+    );
 } else {
   fail(`unknown command: ${cmd}`);
 }

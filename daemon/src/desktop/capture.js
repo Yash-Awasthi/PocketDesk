@@ -1025,6 +1025,7 @@ public static class RHGate {
 public static class RHCover {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string text, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WCLS c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECTC r);
   [DllImport("user32.dll")] static extern int FillRect(IntPtr dc, ref RECTC r, IntPtr b);
@@ -1032,6 +1033,9 @@ public static class RHCover {
   [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint c);
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECTC r);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr h, IntPtr r, bool e);
   [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
@@ -1048,6 +1052,8 @@ public static class RHCover {
   [DllImport("user32.dll")] static extern bool PostThreadMessage(uint t, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+  [DllImport("user32.dll")] static extern UIntPtr SetTimer(IntPtr h, UIntPtr id, uint ms, IntPtr proc);
+  [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint lo, uint hi, IntPtr mod, WNDEH proc, uint pid, uint tid, uint flags);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
   [StructLayout(LayoutKind.Sequential)] struct WPT { public int X, Y; }
@@ -1055,22 +1061,32 @@ public static class RHCover {
   [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint msg; public IntPtr w, l; public uint time; public int x, y; }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WCLS { public uint style; public IntPtr proc; public int clsExtra, wndExtra; public IntPtr inst, icon, cursor, brush; public string menu, name; }
   delegate IntPtr WNDP(IntPtr h, uint m, IntPtr w, IntPtr l);
+  delegate void WNDEH(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
 
   const uint WS_POPUP = 0x80000000;
   const uint EX_TOPMOST = 0x00000008, EX_TRANSPARENT = 0x00000020, EX_TOOLWINDOW = 0x00000080, EX_NOACTIVATE = 0x08000000;
   const uint SWP_NOACTIVATE = 0x0010, SWP_SHOW = 0x0040;
   const uint CLR_INVALID = 0xFFFFFFFF;
   const uint REBUILD = 0x8000 + 1; // WM_APP + 1, posted to the cover thread
+  const uint DESTROY = 0x8000 + 2; // WM_APP + 2, same thread: DestroyWindow cannot cross threads
+  const uint WM_TIMER = 0x0113;
 
   static IntPtr cover = IntPtr.Zero;
   static uint colour = 0x00303030; // COLORREF: dark grey until the first sample
   static IntPtr builtFor = IntPtr.Zero; // the window the current cover was made for
   static WNDP procKeep;
+  static WNDEH procEvent;
+  static IntPtr hookFg, hookReorder, hookMin, hookMove;
   static readonly object gate = new object();
   static bool starting = false, built = false;
   static IntPtr want = IntPtr.Zero;
   static int wantSize = 0;
+  static IntPtr targetWin = IntPtr.Zero;
+  static int posSize = 0;
+  static bool inKeep = false;
+  static int tick = 0; // KeepAbove calls while the cover is up and in place
   static uint coverTid = 0;
+  static volatile bool offPending; // a DESTROY is queued, so any cover still seen is about to go
 
   /**
    * The cover lives on its own thread: a window only receives WM_PAINT on the thread that made it,
@@ -1085,6 +1101,12 @@ public static class RHCover {
     MSG none;
     PeekMessage(out none, IntPtr.Zero, 0, 0, 0); // force the queue, so a post cannot race it
     coverTid = GetCurrentThreadId();
+    SetTimer(IntPtr.Zero, (UIntPtr)1, 20, IntPtr.Zero);
+    procEvent = new WNDEH(OnEvent);
+    hookFg = SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, procEvent, 0, 0, 2);
+    hookReorder = SetWinEventHook(0x8004, 0x8004, IntPtr.Zero, procEvent, 0, 0, 2);
+    hookMin = SetWinEventHook(0x0016, 0x0017, IntPtr.Zero, procEvent, 0, 0, 2);
+    hookMove = SetWinEventHook(0x800B, 0x800B, IntPtr.Zero, procEvent, 0, 0, 2);
     lock (gate) { starting = false; System.Threading.Monitor.PulseAll(gate); }
     MSG m;
     while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
@@ -1093,9 +1115,89 @@ public static class RHCover {
         lock (gate) { built = true; System.Threading.Monitor.PulseAll(gate); }
         continue;
       }
+      if (m.msg == DESTROY) { Destroy(); continue; }
+      if (m.msg == WM_TIMER) { KeepAbove(); continue; }
       TranslateMessage(ref m);
       DispatchMessage(ref m);
     }
+  }
+
+  /** Take the cover down on its own thread: DestroyWindow only works on the thread that made it. */
+  static void Destroy() {
+    if (IsWindow(cover)) DestroyWindow(cover);
+    cover = IntPtr.Zero;
+    targetWin = IntPtr.Zero;
+    builtFor = IntPtr.Zero;
+    offPending = false;
+  }
+
+  static void OnEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time) {
+    // Every hooked event is window-level; a child-object event cannot move the target.
+    if (idObject != 0) return;
+    if (ev == 0x800B && hwnd != targetWin && hwnd != cover) return;
+    KeepAbove();
+  }
+
+  /** True when the cover sits above the app window in the top-level z-order. */
+  static bool Above(IntPtr c, IntPtr target) {
+    IntPtr h = target;
+    for (int i = 0; i < 200 && h != IntPtr.Zero; i++) {
+      h = GetWindow(h, 3); // GW_HWNDPREV
+      if (h == c) return true;
+    }
+    return false;
+  }
+
+  /** Keep the cover over the app's client origin and above the app even while it re-asserts topmost. */
+  static void KeepAbove() {
+    if (inKeep) return;
+    inKeep = true;
+    try {
+      IntPtr target = targetWin, c = cover;
+      if (target == IntPtr.Zero || c == IntPtr.Zero) return;
+      if (!IsWindow(target) || !IsWindow(c)) return;
+      // GW_OWNER: a recycled handle can be a stranger's window, never our cover.
+      if (GetWindow(c, 4) != target) return;
+      if (Hidden(target)) {
+        if (IsWindowVisible(c)) ShowWindow(c, 0);
+        return;
+      }
+      WPT p = new WPT();
+      if (!ClientToScreen(target, ref p)) return;
+      int size = Size(Dpi(target)); // a move to another monitor changes the DPI, so size follows it
+      bool shown = IsWindowVisible(c);
+      bool above = shown && Above(c, target);
+      RECTC r;
+      bool at = shown && GetWindowRect(c, out r) && r.L == p.X && r.T == p.Y && (r.R - r.L) == size && (r.B - r.T) == size;
+      if (above && at) {
+        // The page can change under a cover that is already up: resample the header and repaint on change.
+        if (++tick % 25 == 0) {
+          uint sampled = Sample(target, size);
+          if (sampled != CLR_INVALID && sampled != colour) {
+            colour = sampled;
+            InvalidateRect(c, IntPtr.Zero, true);
+          }
+        }
+        return;
+      }
+      if (!shown) {
+        uint sampled = Sample(target, size);
+        if (sampled != CLR_INVALID) colour = sampled;
+        InvalidateRect(c, IntPtr.Zero, true); // the header colour, not the default grey
+      }
+      SetWindowPos(c, new IntPtr(-1), p.X, p.Y, size, size, SWP_NOACTIVATE | SWP_SHOW);
+      if (!shown) ShowWindow(c, 4);
+    } finally {
+      inKeep = false;
+    }
+  }
+
+  /** True only for one of our own covers: a recycled handle of another class is not one. */
+  static bool IsCover(IntPtr h) {
+    if (h == IntPtr.Zero || !IsWindow(h)) return false;
+    StringBuilder s = new StringBuilder(64);
+    GetClassName(h, s, s.Capacity);
+    return s.ToString() == "PocketDeskCover";
   }
 
   /**
@@ -1105,11 +1207,16 @@ public static class RHCover {
    * it hides the canary there while the page still shows its own header behind it.
    */
   static void Build(IntPtr parent, int size) {
-    if (cover != IntPtr.Zero && IsWindow(cover)) DestroyWindow(cover);
-    cover = CreateWindowExW(EX_TOPMOST | EX_TOOLWINDOW | EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    if (IsCover(cover)) DestroyWindow(cover);
+    // Owned by the app window, so Windows keeps the popup above its owner even when the app
+    // re-asserts always-on-top; the timer and z-order hook are the safety net.
+    cover = CreateWindowExW(EX_TOPMOST | EX_TOOLWINDOW | EX_NOACTIVATE | EX_TRANSPARENT, "PocketDeskCover", "", WS_POPUP, 0, 0, size, size, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    // Before the window is shown, so the 20 ms timer never reads the previous target's geometry.
+    if (cover != IntPtr.Zero) { targetWin = parent; posSize = size; }
   }
 
   static IntPtr Paint(IntPtr h, uint m, IntPtr w, IntPtr l) {
+    if (m == 0x0084) return (IntPtr)(-1); // WM_NCHITTEST: HTTRANSPARENT, so clicks fall through to the page
     if (m == 0x000F) {
       IntPtr dc = GetDC(h);
       RECTC r;
@@ -1136,6 +1243,8 @@ public static class RHCover {
         t.Start();
       }
       System.Threading.Monitor.Wait(gate, 3000);
+      // A Loop that died before registering leaves starting set; let the next Run try again.
+      if (coverTid == 0) starting = false;
       return coverTid != 0;
     }
   }
@@ -1144,8 +1253,13 @@ public static class RHCover {
   static bool Rebuild(IntPtr parent, int size) {
     lock (gate) { want = parent; wantSize = size; built = false; }
     for (int i = 0; i < 50 && coverTid == 0; i++) System.Threading.Thread.Sleep(10);
-    if (coverTid == 0) return false;
-    if (!PostThreadMessage(coverTid, REBUILD, IntPtr.Zero, IntPtr.Zero)) return false;
+    uint tid = coverTid;
+    if (tid == 0) return false;
+    if (!PostThreadMessage(tid, REBUILD, IntPtr.Zero, IntPtr.Zero)) {
+      // A dead thread must not keep every later Run waiting on it; the next one starts fresh.
+      lock (gate) { coverTid = 0; starting = false; }
+      return false;
+    }
     lock (gate) {
       System.Threading.Monitor.Wait(gate, 2000);
       return built && cover != IntPtr.Zero && IsWindow(cover);
@@ -1181,47 +1295,58 @@ public static class RHCover {
 
   static string Quoted(string s) { return Q + s + Q; }
 
-  /** action "on" parents the cover under parentHwnd and repaints it; "off" takes it away. */
+  /** action "on" owns and shows the cover over parentHwnd and repaints it; "off" takes it away. */
   public static string Run(string action, long parentHwnd) {
     if (action == "off") {
-      if (cover != IntPtr.Zero && IsWindow(cover)) DestroyWindow(cover);
-      cover = IntPtr.Zero;
+      targetWin = IntPtr.Zero;
+      offPending = true;
+      // A helper whose cover thread never started has no cover and nothing queued to clear the flag.
+      if (coverTid == 0) offPending = false;
+      // The window was made on the cover thread; Windows refuses a DestroyWindow from the main one.
+      if (coverTid != 0) PostThreadMessage(coverTid, DESTROY, IntPtr.Zero, IntPtr.Zero);
       return Json(true, "off", "true");
     }
     if (parentHwnd == 0) return Json(false, "error", Quoted("no_parent"));
     IntPtr target = new IntPtr(parentHwnd);
     if (!IsWindow(target)) return Json(false, "error", Quoted("stale_parent"));
-    if (Hidden(target)) {
-      if (cover != IntPtr.Zero && IsWindow(cover)) ShowWindow(cover, 0);
-      return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted("hidden") + "," +
-        Q + "hwnd" + Q + ":" + cover.ToInt64() + "}";
-    }
     if (!EnsureThread()) return Json(false, "error", Quoted("thread_not_started"));
     int size = Size(Dpi(target));
     // A new window is only made when there is none, or when the app made a new main window: a
     // rebuild every two seconds would flicker the corner and discard the colour already in place.
-    bool fresh = cover == IntPtr.Zero || !IsWindow(cover) || builtFor != target;
+    bool fresh = offPending || !IsCover(cover) || builtFor != target;
     if (fresh && !Rebuild(target, size)) return Json(false, "error", Quoted("cover_not_created"));
+    // A queued DESTROY or a failed build must not be reported as a live cover.
+    if (cover == IntPtr.Zero || !IsCover(cover)) return Json(false, "error", Quoted("cover_not_created"));
     builtFor = target;
+    targetWin = target;
+    posSize = size;
+    bool hidden = Hidden(target);
+    if (hidden) {
+      ShowWindow(cover, 0);
+      return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted("hidden") + "," +
+        Q + "hwnd" + Q + ":" + cover.ToInt64() + "}";
+    }
     WPT p = new WPT();
     ClientToScreen(target, ref p);
-    SetWindowPos(cover, new IntPtr(-1), p.X, p.Y, size, size, SWP_NOACTIVATE | SWP_SHOW);
-    ShowWindow(cover, 4); // SW_SHOWNOACTIVATE: a popup made without WS_VISIBLE needs an explicit show
+    // Sample before the first show: once the cover is up it hides the header it has to copy.
     uint c = Sample(target, size);
     if (c != CLR_INVALID) colour = c;
+    SetWindowPos(cover, new IntPtr(-1), p.X, p.Y, size, size, SWP_NOACTIVATE | SWP_SHOW);
+    ShowWindow(cover, 4); // SW_SHOWNOACTIVATE: a popup made without WS_VISIBLE needs an explicit show
     InvalidateRect(cover, IntPtr.Zero, true);
+    KeepAbove();
     return "{" + Q + "ok" + Q + ":true," + Q + "mode" + Q + ":" + Quoted("top") + "," +
       Q + "hwnd" + Q + ":" + cover.ToInt64() + "," +
       Q + "w" + Q + ":" + size + "," + Q + "colour" + Q + ":" + colour + "}";
   }
 
-  /** Colour just right of the cover, else just below it: the header the cover has to blend into. */
+  /** Header band above the title, right of the cover, else just below it: the header the cover has to blend into. */
   static uint Sample(IntPtr target, int size) {
     RECTC cr;
     if (!GetClientRect(target, out cr)) return CLR_INVALID;
     WPT pt = new WPT();
     pt.X = size + 6;
-    pt.Y = size / 2;
+    pt.Y = 3;
     if (pt.X >= cr.R - 2) { pt.X = size / 2; pt.Y = size + 6; }
     if (pt.Y >= cr.B - 2) return CLR_INVALID;
     ClientToScreen(target, ref pt);
@@ -2603,13 +2728,18 @@ export class DesktopController extends InputController {
     const r = await this.helperCapture
       .cmd({ op: "overlay", action: "on", parent: this.coverHwnd }, 4000)
       .catch(() => null);
-    if (r && r.ok === false) {
-      this.coverHwnd = 0; // the app made a new window; find it again on the next sweep
+    if (!r?.ok) {
+      // The app closed or changed window: look it up again next sweep, not a cover failure.
+      if (r?.error === "stale_parent") {
+        this.coverHwnd = 0;
+        return;
+      }
+      // A cover that never appeared leaves the canary visible; say so instead of staying quiet.
+      this._noteGate(this.coverHwnd, "canary cover", r || { error: "cover_failed" });
+      if (r && r.ok === false) this.coverHwnd = 0; // the app made a new window; find it again on the next sweep
       return;
     }
-    if (r?.ok) {
-      this.coverAt = { hwnd: this.coverHwnd, w: r.w || 0, mode: r.mode || "" };
-    }
+    this.coverAt = { hwnd: this.coverHwnd, w: r.w || 0, mode: r.mode || "" };
   }
 
   /** Take the cover away: RedMode off, or the daemon is shutting down. */
@@ -2636,9 +2766,14 @@ export class DesktopController extends InputController {
       const holes = Array.isArray(r.holes) ? r.holes : [];
       const named = holes.find((h) => h.title) || holes[0] || null;
       this._noteBlocked(named ? named.title || named.process || "" : "");
-      // Remember the window before the gate: once its flag is clear it is no longer listed as a hole.
-      const target = coverTarget(true, holes);
-      if (target) this.coverHwnd = target;
+      // Find the app's main window by name: its affinity is cleared by the gate, so it leaves the
+      // hole list, and a protected child must never pull the cover away from where the canary is.
+      const f = await this.helperCapture.cmd({ op: "find", process: "hackerrank" }, 3000).catch(() => null);
+      const found = Number(f?.window?.hwnd) || 0;
+      const target = coverChoice(found, holes, this.coverHwnd);
+      if (target && target !== this.coverHwnd) this.coverHwnd = target;
+      // The cover is the cheap part: put it up before the gates, which can take seconds.
+      await this._cover();
       for (const gate of gateCommands(true, holes)) {
         const res = await this.helperCapture.cmd(gate, 5000).catch(() => null);
         if (!res?.ok) {
@@ -2648,7 +2783,6 @@ export class DesktopController extends InputController {
           this.lastGateError = ""; // gated after all, so a later failure is news again
         }
       }
-      await this._cover();
     } catch {
       /* helper restarting */
     } finally {
@@ -3130,6 +3264,18 @@ export function coverTarget(redMode, holes) {
     }
   }
   return best;
+}
+
+/**
+ * Where this sweep's cover goes: the window the find op named wins, else the target already covered
+ * stays (a protected child hole must not pull it away), else the best hole on the first sweep.
+ */
+export function coverChoice(found, holes, previous) {
+  const f = Number(found) || 0;
+  if (f) return f;
+  const p = Number(previous) || 0;
+  if (p) return p;
+  return coverTarget(true, holes);
 }
 
 /** Why a gate could not clear a window's flag, in words the person on the phone can act on. */

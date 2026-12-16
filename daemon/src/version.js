@@ -10,7 +10,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // daemon tree, so the daemon never has to reach outside its own folder.
 const candidates = [path.join(here, "..", "..", "VERSION"), path.join(here, "..", "VERSION")];
 const versionFile = candidates.find((file) => fs.existsSync(file));
-if (!versionFile) throw new Error(`VERSION is missing beside the daemon (looked in ${candidates.join(", ")})`);
+if (!versionFile)
+  throw new Error(`VERSION is missing beside the daemon (looked in ${candidates.join(", ")})`);
 
 export const VERSION = fs.readFileSync(versionFile, "utf8").trim();
 

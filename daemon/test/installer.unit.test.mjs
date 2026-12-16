@@ -24,7 +24,10 @@ check("the daemon installer never assigns over a switch parameter", shadowed(ins
 check("the root installer never assigns over a switch parameter", shadowed(rootInstall).length === 0);
 // The daemon refuses to start without VERSION beside its own tree, and neither install keeps the
 // checkout layout, so each copied tree carries the file with it.
-check("the app install copies VERSION beside the daemon tree", rootInstall.includes('Copy-Item (Join-Path $srcRoot "VERSION")'));
+check(
+  "the app install copies VERSION beside the daemon tree",
+  rootInstall.includes('Copy-Item (Join-Path $srcRoot "VERSION")'),
+);
 check(
   "the protected and SYSTEM copies carry VERSION",
   [...install.matchAll(/Copy-Item \(Join-Path \(Split-Path -Parent \$DaemonDir\) "VERSION"\)/g)].length === 2,
