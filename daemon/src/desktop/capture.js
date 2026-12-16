@@ -1154,14 +1154,14 @@ public static class RHMon {
         slots[i] = s;
       }
       int patched = 0, already = 0;
-      long page = 0;
+      IntPtr page = IntPtr.Zero;
       for (int i = 0; i < fns.Length; i++) {
         long current = Qword(p, slots[i]);
         if (Ours(p, current)) { already++; continue; }
         if (action == "status") continue;
-        if (page == 0) {
+        if (page == IntPtr.Zero) {
           page = VirtualAllocEx(p, IntPtr.Zero, (UIntPtr)PAGE_SIZE, MEM_COMMIT_RESERVE, PAGE_EXECUTE_READWRITE);
-          if (page == 0) return Fail("alloc_page", Marshal.GetLastWin32Error(), "");
+          if (page == IntPtr.Zero) return Fail("alloc_page", Marshal.GetLastWin32Error(), "");
           byte[] code = new byte[] {
             0x31, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90,
             0, 0, 0, 0, 0, 0, 0, 0,
@@ -1169,14 +1169,14 @@ public static class RHMon {
             0, 0, 0, 0, 0, 0, 0, 0,
             0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3
           };
-          if (!Write(p, page, code)) {
+          if (!Write(p, page.ToInt64(), code)) {
             VirtualFreeEx(p, page, UIntPtr.Zero, MEM_RELEASE);
             return Fail("page_write", Marshal.GetLastWin32Error(), "");
           }
         }
-        if (!Write(p, page + 0x100 + i * 8, BitConverter.GetBytes(current)))
+        if (!Write(p, page.ToInt64() + 0x100 + i * 8, BitConverter.GetBytes(current)))
           return Fail("original_write", Marshal.GetLastWin32Error(), "");
-        long stub = page + (i == 3 ? 32 : 0);
+        long stub = page.ToInt64() + (i == 3 ? 32 : 0);
         if (!WritePointer(p, slots[i], stub)) return Fail("install", Marshal.GetLastWin32Error(), "");
         byte[] verify = new byte[8];
         if (!Read(p, slots[i], verify) || BitConverter.ToInt64(verify, 0) != stub)
