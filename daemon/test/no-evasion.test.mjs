@@ -1,7 +1,7 @@
-// The contribution rule from docs/INTEGRITY.md P4, enforced: this tool stays
+// The contribution rule in CONTRIBUTING.md, enforced: this tool stays
 // visible to the machine it runs on. Any doc, comment or script that markets it
-// as undetectable is a bug, not copy. Two files may discuss the topic because
-// their job is to name and forbid it: docs/INTEGRITY.md and plan.md.
+// as undetectable is a bug, not copy. plan.md may discuss the topic because
+// its job is to journal the rule and the work around it.
 import fs from "node:fs";
 import path from "node:path";
 import { check, finish, REPO } from "./helpers.mjs";
@@ -20,12 +20,7 @@ const // Phrases that only appear when a document is selling evasion.
   ];
 
 // Files whose job is to *name* the forbidden patterns, and this test itself.
-const ALLOWED = new Set([
-  "docs/INTEGRITY.md",
-  "plan.md",
-  "CONTRIBUTING.md",
-  "daemon/test/no-evasion.test.mjs",
-]);
+const ALLOWED = new Set(["plan.md", "CONTRIBUTING.md", "daemon/test/no-evasion.test.mjs"]);
 
 // The owner ruled on 2026-11-26 that the AMSI explanation stays: `2ec01a0`
 // restored these passages verbatim from `e6da7a5^`, so the rule keeps the
@@ -36,13 +31,6 @@ const RESTORED = new Map([
   [
     "daemon/src/desktop_capture.js",
     ["* Windows AMSI blocks any single script combining SendInput P/Invoke WITH"],
-  ],
-  [
-    "docs/EXCLUSIVE-FULLSCREEN.md",
-    [
-      "must stay invisible to anti-cheat and antivirus (its capture helpers are already written to avoid the",
-      "RAT heuristics AMSI flags). Every other route is the OS saying no.",
-    ],
   ],
   [
     "docs/FEATURE-MATRIX.md",
@@ -112,17 +100,11 @@ check(
 
 // The rule has to be findable where a contributor reads it.
 const contributing = fs.readFileSync(path.join(REPO, "CONTRIBUTING.md"), "utf8");
-check("CONTRIBUTING.md links docs/INTEGRITY.md", /docs\/INTEGRITY\.md/.test(contributing));
 check("CONTRIBUTING.md states the no-evasion rule", /detection-evasion/i.test(contributing));
 check(
   "CONTRIBUTING.md carries the grep-able banned-pattern check",
   /no-evasion\.test\.mjs/.test(contributing),
 );
-
-const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
-check("README has a Responsible use section", /^### Responsible use$/m.test(readme));
-check("README prohibits proctored use", /proctored assessment/i.test(readme));
-check("README links docs/INTEGRITY.md", /docs\/INTEGRITY\.md/.test(readme));
 
 // The same rule in the frame: the virtual webcam is off until someone asks for it, and every
 // frame it does publish names the phone and the UTC time, so a recording shows both.

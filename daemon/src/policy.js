@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileAtomic } from "./atomic_write.js";
 import { isElevated } from "./status.js";
 
-/** The four keys the published contract names (docs/INTEGRITY.md, docs/SETUP-PC.md). */
+/** The four keys the published contract names (docs/SETUP-PC.md). */
 export const POLICY_KEYS = Object.freeze([
   "AllowRemoteControl",
   "AllowWebcam",

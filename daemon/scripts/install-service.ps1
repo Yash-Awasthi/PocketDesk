@@ -15,7 +15,7 @@ param(
     [switch]$Console,
     # Advanced, opt-in: copy PocketDesk into Program Files and run it elevated. An elevated daemon
     # cannot be stopped by ordinary programs, so the default install never asks for elevation.
-    # See docs/INTEGRITY.md (P1b).
+    # See CONTRIBUTING.md (No detection evasion, ever).
     [switch]$Protected,
     # Internal, elevated: copies the staged install into this admin-only folder, which the elevated daemon runs from.
     [string]$Protect = ""
