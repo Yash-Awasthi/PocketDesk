@@ -25,3 +25,14 @@ Base commit: `2adde14`; approved desktop repair commits: `f099a4e`, `f7eb923`, `
 ## Audit docs
 
 All finding statuses and remaining approval-gated items are tracked in `docs/audit/README.md` and the per-area docs in this folder.
+
+## Second-round repair pass
+
+- Second-round findings and statuses: `docs/audit/round2/README.md` and area notes.
+- Repairs applied across daemon, Android, native vcam, and installer/launcher scripts; capture logic untouched; DM-30/52/53 and DC-18 still left out.
+- Daemon `npm run check` and `npm run typecheck`: pass.
+- Daemon full suite: **205 pass, 0 fail** — `.crush/shell-output/output-1340108545.log`.
+- Targeted daemon regression set (auth, phone, desktop audio/input, approvals, diagnostic, doctor, git, logging, scheduler, stop, bastion, features, absorb): pass.
+- Android `:app:compileDebugKotlin` and `:app:testDebugUnitTest`: BUILD SUCCESSFUL.
+- Native `cargo check -p pocketdesk-pad -p pocketdesk-vcam`: pass.
+- Remaining deferred round-2 items: R2-DC-12, R2-AK-10/11, R2-AU-04/10, R2-CC-07/08 (see `round2/README.md`).

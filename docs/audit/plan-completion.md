@@ -7,6 +7,13 @@ Base: `4a00abf` (ahead of `origin/master` `76749ef`).
 - Still untouched pending explicit approval: **DM-30/52/53** and **DC-18**.
 - No elevation, workaround, or existing feature removal; repairs only.
 
+## Intentionally left out (do not change for now)
+- **DM-30** — desktop dispose vs helper/overlay/gate acknowledgement timing.
+- **DM-52** — `coverChoice` stale previous handle/hole (needs intended-behavior verification).
+- **DM-53** — RedMode background sweep load/lifetime.
+- **DC-18** — RedMode protected sweep retrying a dead helper.
+These four stay clearly marked `open (needs approval)` in their audit docs and are excluded from the current repair scope.
+
 ## Batches
 1. **Daemon media non-capture — completed**: adbmdns/tools/power/notifs/webcam/toast/ssh_vnc/ssh_bastion/advanced_ssh/phone_dav/clippy/diagnostic/approve-hook/agent_panel/linux_desktop fixed; DM-07 partial only for approval-gated capture/desktop_audio helpers.
 2. **Daemon core/state/handlers — completed**: DC-09/DC-17, DH-01/DS-03, DS-01/19/22/25/27 fixed.
