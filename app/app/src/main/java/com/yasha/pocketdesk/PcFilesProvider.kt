@@ -129,35 +129,59 @@ class PcFilesProvider : DocumentsProvider() {
     private fun fetch(path: String, into: File): Boolean {
         val tmp = File(into.parentFile, into.name + ".part-" + System.nanoTime())
         tmp.delete()
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
         val done = java.util.concurrent.CountDownLatch(1)
-        var ok = false
-        val queue = java.util.concurrent.LinkedBlockingQueue<ByteArray?>()
+        val ok = java.util.concurrent.atomic.AtomicBoolean(false)
         val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        // One chunk in flight: the next is requested only after the writer consumed the previous one.
+        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(1)
         val writer = Thread {
             try {
                 tmp.outputStream().use { out ->
                     while (true) {
-                        val bytes = queue.take() ?: break
+                        val bytes = queue.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        if (bytes == null) {
+                            if (finished.get()) break
+                            continue
+                        }
                         out.write(bytes)
+                        main.post { Link.client.downloadNextChunk(path) }
                     }
                 }
             } catch (_: Throwable) {
                 failed.set(true)
+                main.post {
+                    Link.client.cancelDownload(path)
+                    done.countDown()
+                }
             }
         }.apply { start() }
         try {
-            Link.client.downloadFile(path, { bytes -> queue.put(bytes) }, { _, _ -> }) { err ->
-                ok = err == null
-                done.countDown()
-            }
+            Link.client.downloadFile(
+                path,
+                sink = { bytes ->
+                    if (!queue.offer(bytes)) {
+                        failed.set(true)
+                        Link.client.cancelDownload(path)
+                        done.countDown()
+                    }
+                },
+                onProgress = { _, _ -> },
+                onDone = { err ->
+                    ok.set(err == null)
+                    done.countDown()
+                },
+                ackEachChunk = true,
+            )
             if (!done.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
                 Link.client.cancelDownload(path)
-                ok = false
+                ok.set(false)
             }
-            queue.put(null)
+            finished.set(true)
             writer.join(10_000)
             if (writer.isAlive) failed.set(true)
-            if (!ok || failed.get()) {
+            if (!ok.get() || failed.get()) {
                 tmp.delete()
                 return false
             }
@@ -168,7 +192,8 @@ class PcFilesProvider : DocumentsProvider() {
             }
             return true
         } catch (e: Exception) {
-            queue.offer(null)
+            Link.client.cancelDownload(path)
+            finished.set(true)
             tmp.delete()
             return false
         }

@@ -129,6 +129,28 @@ fun DesktopScreen(
     var cursor by remember { mutableStateOf<Offset?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
+    val heldKeys = remember { mutableSetOf<Int>() }
+    val mouseHeld = remember { BooleanArray(3) }
+    var dragGestureHeld by remember { mutableStateOf(false) }
+    fun releaseInputs() {
+        val p = cursor
+        if (p != null) {
+            for (i in mouseHeld.indices) if (mouseHeld[i]) {
+                mouseHeld[i] = false
+                ws.desktopButton(p.x.toInt(), p.y.toInt(), MOUSE_BUTTONS[i], false)
+            }
+        }
+        if (dragGestureHeld) {
+            dragGestureHeld = false
+            p?.let { ws.desktopPress(it.x.toInt(), it.y.toInt(), false) }
+        }
+        if (dragLock) {
+            dragLock = false
+            p?.let { ws.desktopPress(it.x.toInt(), it.y.toInt(), false) }
+        }
+        for (vk in heldKeys.toList()) ws.desktopKeyPress(vk, false)
+        heldKeys.clear()
+    }
 
     var videoSize by remember { mutableStateOf<IntSize?>(null) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -151,7 +173,10 @@ fun DesktopScreen(
     // The stream only runs while the app is visible.
     LifecycleStartEffect(ws) {
         ws.desktopStartVideo()
-        onStopOrDispose { ws.desktopStop() }
+        onStopOrDispose {
+            releaseInputs()
+            ws.desktopStop()
+        }
     }
     BackHandler(enabled = fullscreen) { onFullscreen(false) }
 
@@ -293,34 +318,43 @@ fun DesktopScreen(
                     .pointerInput(dims) {
                         // A mouse on the phone drives the PC pointer directly: hover moves, buttons, wheel.
                         val f = dims ?: return@pointerInput
-                        val held = BooleanArray(3)
+                        val held = mouseHeld
                         var lastMove = 0L
-                        awaitPointerEventScope {
-                            while (true) {
-                                val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                val ch = ev.changes.firstOrNull() ?: continue
-                                if (ch.type != PointerType.Mouse) continue
-                                if (ev.type == PointerEventType.Scroll) {
-                                    if (ch.scrollDelta.y != 0f) ws.desktopWheel((-ch.scrollDelta.y * 120).toInt())
-                                    if (ch.scrollDelta.x != 0f) ws.desktopHWheel((ch.scrollDelta.x * 120).toInt())
-                                } else {
-                                    val p = Viewport(f, size.width.toFloat(), size.height.toFloat(), zoom, pan).toFrame(ch.position)
-                                    if (p != null) {
-                                        cursor = p
-                                        val now = booleanArrayOf(ev.buttons.isPrimaryPressed, ev.buttons.isSecondaryPressed, ev.buttons.isTertiaryPressed)
-                                        val changed = now.indices.filter { now[it] != held[it] }
-                                        lastLocal = ch.uptimeMillis
-                                        if (changed.isEmpty() && ch.uptimeMillis - lastMove >= 16) {
-                                            lastMove = ch.uptimeMillis
-                                            ws.desktopMove(p.x.toInt(), p.y.toInt())
-                                        }
-                                        for (i in changed) {
-                                            held[i] = now[i]
-                                            ws.desktopButton(p.x.toInt(), p.y.toInt(), MOUSE_BUTTONS[i], now[i])
+                        try {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                    val ch = ev.changes.firstOrNull() ?: continue
+                                    if (ch.type != PointerType.Mouse) continue
+                                    if (ev.type == PointerEventType.Scroll) {
+                                        if (ch.scrollDelta.y != 0f) ws.desktopWheel((-ch.scrollDelta.y * 120).toInt())
+                                        if (ch.scrollDelta.x != 0f) ws.desktopHWheel((ch.scrollDelta.x * 120).toInt())
+                                    } else {
+                                        val p = Viewport(f, size.width.toFloat(), size.height.toFloat(), zoom, pan).toFrame(ch.position)
+                                        if (p != null) {
+                                            cursor = p
+                                            val now = booleanArrayOf(ev.buttons.isPrimaryPressed, ev.buttons.isSecondaryPressed, ev.buttons.isTertiaryPressed)
+                                            val changed = now.indices.filter { now[it] != held[it] }
+                                            lastLocal = ch.uptimeMillis
+                                            if (changed.isEmpty() && ch.uptimeMillis - lastMove >= 16) {
+                                                lastMove = ch.uptimeMillis
+                                                ws.desktopMove(p.x.toInt(), p.y.toInt())
+                                            }
+                                            for (i in changed) {
+                                                held[i] = now[i]
+                                                ws.desktopButton(p.x.toInt(), p.y.toInt(), MOUSE_BUTTONS[i], now[i])
+                                            }
                                         }
                                     }
+                                    ev.changes.forEach { it.consume() }
                                 }
-                                ev.changes.forEach { it.consume() }
+                            }
+                        } finally {
+                            cursor?.let { p ->
+                                for (i in held.indices) if (held[i]) {
+                                    held[i] = false
+                                    ws.desktopButton(p.x.toInt(), p.y.toInt(), MOUSE_BUTTONS[i], false)
+                                }
                             }
                         }
                     }
@@ -348,98 +382,111 @@ fun DesktopScreen(
                             var threeTravel = Offset.Zero
                             var swiped = false
                             val swipePx = 64.dp.toPx()
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val pressed = ev.changes.filter { it.pressed }
-                                if (pressed.isEmpty()) { end = ev.changes.first().uptimeMillis; break }
-                                if (pressed.size >= 3 || three) {
-                                    // Once three fingers land the gesture stays theirs, even as they lift one by one.
-                                    multi = true
-                                    three = true
-                                    threeTravel += ev.calculatePan()
-                                    if (!swiped && !phone) threeFingerSwipe(threeTravel, swipePx)?.let { s ->
-                                        swiped = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        swipeCombo(ws.targetOs, s).let { ws.desktopKey(it.vk, it.mods) }
-                                    }
-                                } else if (pressed.size == 2) {
-                                    multi = true
-                                    val z = ev.calculateZoom()
-                                    val p = ev.calculatePan()
-                                    val centre = ev.calculateCentroid()
-                                    val spread = ev.calculateCentroidSize()
-                                    if (startSpread < 0f) { startSpread = spread; startCentre = centre }
-                                    val spreadChange = kotlin.math.abs(spread - startSpread)
-                                    val travel = (centre - startCentre).getDistance()
-                                    if (two == TwoFinger.Undecided) two = classifyTwoFinger(spreadChange, travel, panWhenZoomed = zoom > 1f && !touchpad)
-                                    else if (two == TwoFinger.Scroll && scrollBecomesPinch(spreadChange, travel)) two = TwoFinger.Zoom
-                                    when (two) {
-                                        TwoFinger.Zoom -> {
-                                            // Zoom around the fingers, and let the picture follow them as they move.
-                                            val newZoom = (zoom * z).coerceIn(1f, 6f)
-                                            val view = IntSize(size.width, size.height)
-                                            val anchored = panForZoom(f, view, zoom, pan, newZoom, centre - p, centre)
-                                            pan = Viewport(f, size.width.toFloat(), size.height.toFloat(), newZoom, anchored).clampedPan()
-                                            zoom = newZoom
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val pressed = ev.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) { end = ev.changes.first().uptimeMillis; break }
+                                    if (pressed.size >= 3 || three) {
+                                        // Once three fingers land the gesture stays theirs, even as they lift one by one.
+                                        multi = true
+                                        three = true
+                                        threeTravel += ev.calculatePan()
+                                        if (!swiped && !phone) threeFingerSwipe(threeTravel, swipePx)?.let { s ->
+                                            swiped = true
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            swipeCombo(ws.targetOs, s).let { ws.desktopKey(it.vk, it.mods) }
                                         }
-                                        TwoFinger.Scroll -> {
-                                            // One axis per scroll, so a vertical swipe never drifts sideways.
-                                            val d = centre - startCentre
-                                            val across = horizontal ?: (kotlin.math.abs(d.x) > kotlin.math.abs(d.y)).also { horizontal = it }
-                                            if (across) {
-                                                val (notches, rest) = wheelNotches(scrollAcross + p.x)
-                                                scrollAcross = rest
-                                                if (notches != 0) ws.desktopHWheel(-notches * 120)
-                                            } else {
-                                                val (notches, rest) = wheelNotches(scrollLeft + p.y)
-                                                scrollLeft = rest
-                                                if (notches != 0) ws.desktopWheel(notches * 120)
+                                    } else if (pressed.size == 2) {
+                                        multi = true
+                                        val z = ev.calculateZoom()
+                                        val p = ev.calculatePan()
+                                        val centre = ev.calculateCentroid()
+                                        val spread = ev.calculateCentroidSize()
+                                        if (startSpread < 0f) { startSpread = spread; startCentre = centre }
+                                        val spreadChange = kotlin.math.abs(spread - startSpread)
+                                        val travel = (centre - startCentre).getDistance()
+                                        if (two == TwoFinger.Undecided) two = classifyTwoFinger(spreadChange, travel, panWhenZoomed = zoom > 1f && !touchpad)
+                                        else if (two == TwoFinger.Scroll && scrollBecomesPinch(spreadChange, travel)) two = TwoFinger.Zoom
+                                        when (two) {
+                                            TwoFinger.Zoom -> {
+                                                // Zoom around the fingers, and let the picture follow them as they move.
+                                                val newZoom = (zoom * z).coerceIn(1f, 6f)
+                                                val view = IntSize(size.width, size.height)
+                                                val anchored = panForZoom(f, view, zoom, pan, newZoom, centre - p, centre)
+                                                pan = Viewport(f, size.width.toFloat(), size.height.toFloat(), newZoom, anchored).clampedPan()
+                                                zoom = newZoom
+                                            }
+                                            TwoFinger.Scroll -> {
+                                                // One axis per scroll, so a vertical swipe never drifts sideways.
+                                                val d = centre - startCentre
+                                                val across = horizontal ?: (kotlin.math.abs(d.x) > kotlin.math.abs(d.y)).also { horizontal = it }
+                                                if (across) {
+                                                    val (notches, rest) = wheelNotches(scrollAcross + p.x)
+                                                    scrollAcross = rest
+                                                    if (notches != 0) ws.desktopHWheel(-notches * 120)
+                                                } else {
+                                                    val (notches, rest) = wheelNotches(scrollLeft + p.y)
+                                                    scrollLeft = rest
+                                                    if (notches != 0) ws.desktopWheel(notches * 120)
+                                                }
+                                            }
+                                            TwoFinger.Undecided -> {}
+                                        }
+                                    } else if (!multi) {
+                                        val ch = pressed.first()
+                                        val delta = ch.positionChange()
+                                        val wasStill = moved <= 8f
+                                        moved += delta.getDistance()
+                                        val vp = Viewport(f, size.width.toFloat(), size.height.toFloat(), zoom, pan)
+                                        // Held still first, then moved: press the left button here and drag.
+                                        // On a phone every drag is a swipe: the finger goes down where it started.
+                                        if (wasStill && moved > 8f && (phone || ch.uptimeMillis - start >= DRAG_HOLD_MS)) {
+                                            cursor?.let { c ->
+                                                dragging = true
+                                                dragGestureHeld = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                ws.desktopPress(c.x.toInt(), c.y.toInt(), true)
                                             }
                                         }
-                                        TwoFinger.Undecided -> {}
-                                    }
-                                } else if (!multi) {
-                                    val ch = pressed.first()
-                                    val delta = ch.positionChange()
-                                    val wasStill = moved <= 8f
-                                    moved += delta.getDistance()
-                                    val vp = Viewport(f, size.width.toFloat(), size.height.toFloat(), zoom, pan)
-                                    // Held still first, then moved: press the left button here and drag.
-                                    // On a phone every drag is a swipe: the finger goes down where it started.
-                                    if (wasStill && moved > 8f && (phone || ch.uptimeMillis - start >= DRAG_HOLD_MS)) {
-                                        cursor?.let { c ->
-                                            dragging = true
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            ws.desktopPress(c.x.toInt(), c.y.toInt(), true)
+                                        val next = if (touchpad) vp.clampFrame((cursor ?: Offset.Zero) + delta / vp.scale)
+                                        else vp.toFrame(ch.position)
+                                        if (next != null && moved > 8f) {
+                                            cursor = next
+                                            lastLocal = ch.uptimeMillis
+                                            if (touchpad) pan = vp.follow(next)
+                                            if (ch.uptimeMillis - lastSent >= 40) {
+                                                lastSent = ch.uptimeMillis
+                                                ws.desktopMove(next.x.toInt(), next.y.toInt())
+                                            }
                                         }
                                     }
-                                    val next = if (touchpad) vp.clampFrame((cursor ?: Offset.Zero) + delta / vp.scale)
-                                    else vp.toFrame(ch.position)
-                                    if (next != null && moved > 8f) {
-                                        cursor = next
-                                        lastLocal = ch.uptimeMillis
-                                        if (touchpad) pan = vp.follow(next)
-                                        if (ch.uptimeMillis - lastSent >= 40) {
-                                            lastSent = ch.uptimeMillis
-                                            ws.desktopMove(next.x.toInt(), next.y.toInt())
-                                        }
-                                    }
+                                    ev.changes.forEach { it.consume() }
                                 }
-                                ev.changes.forEach { it.consume() }
-                            }
-                            val c = cursor ?: return@awaitEachGesture
-                            // A quick tap that neither scrolled, zoomed nor swiped: two fingers right-click, three middle-click.
-                            if (multi) {
-                                if (three) {
-                                    if (!swiped && threeTravel.getDistance() < 24f && end - start < 400) ws.desktopClick(c.x.toInt(), c.y.toInt(), "middle")
-                                } else if (two == TwoFinger.Undecided && end - start < 300) ws.desktopClick(c.x.toInt(), c.y.toInt(), "right")
-                                return@awaitEachGesture
-                            }
-                            when {
-                                dragging -> ws.desktopPress(c.x.toInt(), c.y.toInt(), false)
-                                moved > 8f -> ws.desktopMove(c.x.toInt(), c.y.toInt())
-                                end - start >= 500 -> if (phone) ws.desktopLongPress(c.x.toInt(), c.y.toInt()) else ws.desktopClick(c.x.toInt(), c.y.toInt(), "right")
-                                else -> leftClick(c)
+                                val c = cursor ?: return@awaitEachGesture
+                                // A quick tap that neither scrolled, zoomed nor swiped: two fingers right-click, three middle-click.
+                                if (multi) {
+                                    if (three) {
+                                        if (!swiped && threeTravel.getDistance() < 24f && end - start < 400) ws.desktopClick(c.x.toInt(), c.y.toInt(), "middle")
+                                    } else if (two == TwoFinger.Undecided && end - start < 300) ws.desktopClick(c.x.toInt(), c.y.toInt(), "right")
+                                    return@awaitEachGesture
+                                }
+                                when {
+                                    dragging -> {
+                                        dragging = false
+                                        dragGestureHeld = false
+                                        ws.desktopPress(c.x.toInt(), c.y.toInt(), false)
+                                    }
+                                    moved > 8f -> ws.desktopMove(c.x.toInt(), c.y.toInt())
+                                    end - start >= 500 -> if (phone) ws.desktopLongPress(c.x.toInt(), c.y.toInt()) else ws.desktopClick(c.x.toInt(), c.y.toInt(), "right")
+                                    else -> leftClick(c)
+                                }
+                            } finally {
+                                if (dragging) {
+                                    dragging = false
+                                    dragGestureHeld = false
+                                    cursor?.let { ws.desktopPress(it.x.toInt(), it.y.toInt(), false) }
+                                }
                             }
                         }
                     },
@@ -603,8 +650,14 @@ fun DesktopScreen(
             if (native.device?.isVirtual != false) return@onKeyEvent false
             val vk = androidKeyToVk(native.keyCode) ?: return@onKeyEvent false
             when (e.type) {
-                KeyEventType.KeyDown -> ws.desktopKeyPress(vk, true)
-                KeyEventType.KeyUp -> ws.desktopKeyPress(vk, false)
+                KeyEventType.KeyDown -> {
+                    heldKeys.add(vk)
+                    ws.desktopKeyPress(vk, true)
+                }
+                KeyEventType.KeyUp -> {
+                    heldKeys.remove(vk)
+                    ws.desktopKeyPress(vk, false)
+                }
                 else -> return@onKeyEvent false
             }
             true

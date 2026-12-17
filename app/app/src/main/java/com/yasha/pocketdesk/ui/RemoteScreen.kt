@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.yasha.pocketdesk.Proto
 import com.yasha.pocketdesk.WsClient
 import kotlin.math.abs
@@ -101,6 +103,13 @@ fun RemoteScreen(ws: WsClient, onClose: () -> Unit) {
 private fun Touchpad(ws: WsClient) {
     val view = LocalView.current
     val batch = remember { MoveBatcher(ws) }
+    var leftHeld by remember { mutableStateOf(false) }
+    fun releaseLeft() {
+        if (!leftHeld) return
+        leftHeld = false
+        ws.sendRaw(Proto.remotePress("left", false))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { releaseLeft() }
     Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
@@ -113,33 +122,43 @@ private fun Touchpad(ws: WsClient) {
                         var dragging = false
                         var scrollY = 0f
                         var scrollX = 0f
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val pressed = ev.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
-                            fingers = maxOf(fingers, pressed.size)
-                            val d = pressed.fold(Offset.Zero) { a, c -> a + c.positionChange() } / pressed.size.toFloat()
-                            val wasStill = travelled < 12f
-                            travelled += d.getDistance()
-                            ev.changes.forEach { it.consume() }
-                            // Held still for half a second, one finger then drags with the button down.
-                            if (fingers == 1 && !dragging && wasStill && System.currentTimeMillis() - start > 500) {
-                                dragging = true
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                ws.sendRaw(Proto.remotePress("left", true))
-                            }
-                            if (fingers >= 2) {
-                                scrollY += d.y; scrollX += d.x
-                                if (abs(scrollY) >= 12f || abs(scrollX) >= 12f) {
-                                    ws.sendRaw(Proto.remoteWheel((scrollY * 10).toInt(), (-scrollX * 10).toInt())); scrollY = 0f; scrollX = 0f
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val pressed = ev.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                fingers = maxOf(fingers, pressed.size)
+                                val d = pressed.fold(Offset.Zero) { a, c -> a + c.positionChange() } / pressed.size.toFloat()
+                                val wasStill = travelled < 12f
+                                travelled += d.getDistance()
+                                ev.changes.forEach { it.consume() }
+                                // Held still for half a second, one finger then drags with the button down.
+                                if (fingers == 1 && !dragging && wasStill && System.currentTimeMillis() - start > 500) {
+                                    dragging = true
+                                    leftHeld = true
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    ws.sendRaw(Proto.remotePress("left", true))
                                 }
-                            } else batch.add(d.x * 1.8f, d.y * 1.8f)
+                                if (fingers >= 2) {
+                                    scrollY += d.y; scrollX += d.x
+                                    if (abs(scrollY) >= 12f || abs(scrollX) >= 12f) {
+                                        ws.sendRaw(Proto.remoteWheel((scrollY * 10).toInt(), (-scrollX * 10).toInt())); scrollY = 0f; scrollX = 0f
+                                    }
+                                } else batch.add(d.x * 1.8f, d.y * 1.8f)
+                            }
+                            if (dragging) {
+                                dragging = false
+                                releaseLeft()
+                            } else if (travelled < 12f && System.currentTimeMillis() - start < 300) {
+                                ws.sendRaw(Proto.remoteClick(when (fingers) { 1 -> "left"; 2 -> "right"; else -> "middle" }))
+                            }
+                            down.consume()
+                        } finally {
+                            if (dragging) {
+                                dragging = false
+                                releaseLeft()
+                            }
                         }
-                        if (dragging) ws.sendRaw(Proto.remotePress("left", false))
-                        else if (travelled < 12f && System.currentTimeMillis() - start < 300) {
-                            ws.sendRaw(Proto.remoteClick(when (fingers) { 1 -> "left"; 2 -> "right"; else -> "middle" }))
-                        }
-                        down.consume()
                     }
                 },
             contentAlignment = Alignment.Center,
@@ -224,10 +243,14 @@ private fun AirMouse(ws: WsClient) {
                     awaitEachGesture {
                         awaitFirstDown().consume()
                         val t = System.currentTimeMillis()
-                        holding = true
-                        while (awaitPointerEvent().changes.any { it.pressed }) {}
-                        holding = false
-                        if (System.currentTimeMillis() - t < 200) ws.sendRaw(Proto.remoteClick("left"))
+                        try {
+                            holding = true
+                            while (awaitPointerEvent().changes.any { it.pressed }) {}
+                            holding = false
+                            if (System.currentTimeMillis() - t < 200) ws.sendRaw(Proto.remoteClick("left"))
+                        } finally {
+                            holding = false
+                        }
                     }
                 },
             contentAlignment = Alignment.Center,

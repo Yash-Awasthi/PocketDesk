@@ -213,6 +213,21 @@ class WsClient(
     @Volatile var videoSink: ((ByteArray) -> Unit)? = null
     /** Receives PC audio packets (kind 3, an ADTS frame); called on the socket thread. */
     @Volatile var audioSink: ((ByteArray) -> Unit)? = null
+    /** True while the Deck's PC speaker is on; re-sent after every reconnect. */
+    var pcAudioOn by mutableStateOf(false)
+        private set
+    /** Clears the Deck's speaker when the PC refuses it or the link is closed. */
+    var onPcAudioReset: (() -> Unit)? = null
+    fun setPcAudio(on: Boolean) {
+        if (on == pcAudioOn) return
+        pcAudioOn = on
+        send(Proto.pcAudio(on))
+    }
+    private fun resetPcAudio() {
+        if (!pcAudioOn) return
+        pcAudioOn = false
+        onPcAudioReset?.invoke()
+    }
     /** PC clipboard content, asked for or copied on the PC while the desktop is open. */
     val pcClip = kotlinx.coroutines.flow.MutableSharedFlow<PcClip>(extraBufferCapacity = 4)
     /** clippy recorder state: running/installed, its data folder and recent Ctrl+C captures. */
@@ -447,6 +462,7 @@ class WsClient(
                             totpNeeded = code == 4011
                             passwordNeeded = code == 4012
                             status = Status.Disconnected
+                            resetPcAudio()
                             failTransfers(lastError ?: "refused by server")
                         } else {
                             lastError = reason
@@ -534,6 +550,7 @@ class WsClient(
         irohLink.getAndSet(null)?.close()
         status = Status.Disconnected
         collectingTm = null
+        resetPcAudio()
         failTransfers("disconnected")
     }
 
@@ -553,11 +570,14 @@ class WsClient(
     private fun resumeTransfers() {
         paused = false
         for (t in transfers.values.toList()) when (t) {
-            is Transfer.Download -> if (!readFileChunk(t.path, t.received)) {
-                transfers.remove(t.path)
-                t.onDone("not connected")
+            is Transfer.Download -> when {
+                t.ackEachChunk && t.awaitingAck -> {}
+                !readFileChunk(t.path, t.received) -> {
+                    transfers.remove(t.path)
+                    t.onDone("not connected")
+                }
             }
-            is Transfer.Upload -> if (!t.resume(this)) transfers.remove(t.path)
+            is Transfer.Upload -> resumeUpload(t)
         }
     }
 
@@ -605,6 +625,7 @@ class WsClient(
                     totpNeeded = code == 4011
                     passwordNeeded = code == 4012
                     status = Status.Disconnected
+                    resetPcAudio()
                     failTransfers(lastError ?: "refused by server")
                     return@onMain
                 }
@@ -642,7 +663,12 @@ class WsClient(
         videoSink?.invoke(pkt)
     }
 
+    /** Unit tests capture outgoing protocol lines instead of opening a socket. */
+    @androidx.annotation.VisibleForTesting
+    internal var testSend: ((String) -> Boolean)? = null
+
     private fun send(line: String): Boolean {
+        testSend?.let { return it(line) }
         irohLink.get()?.let { return it.send(line) }
         val ws = socket.get() ?: return false
         return ws.send(line)
@@ -917,6 +943,9 @@ class WsClient(
     fun cancelChat(id: String): Boolean = send(Proto.chatCancel(id))
 
     private val transfers = HashMap<String, Transfer>()
+    private val uploadScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+    )
 
     /** Finish any transfer already using [path] before a new one replaces it. */
     private fun replaceTransfer(path: String) {
@@ -933,18 +962,36 @@ class WsClient(
         sink: (ByteArray) -> Unit,
         onProgress: (transferred: Long, total: Long?) -> Unit,
         onDone: (error: String?) -> Unit,
+        ackEachChunk: Boolean = false,
     ) {
         // The transfer table is main-thread only; pickers and the Files provider call from their own threads.
         if (android.os.Looper.myLooper() !== android.os.Looper.getMainLooper()) {
-            mainHandler.post { downloadFile(remotePath, sink, onProgress, onDone) }
+            mainHandler.post { downloadFile(remotePath, sink, onProgress, onDone, ackEachChunk) }
             return
         }
         replaceTransfer(remotePath)
-        val t = Transfer.Download(remotePath, sink, onProgress, onDone)
+        val t = Transfer.Download(remotePath, sink, onProgress, onDone, ackEachChunk)
         transfers[remotePath] = t
         if (!readFileChunk(remotePath, 0)) {
             transfers.remove(remotePath)
             onDone("not connected")
+        }
+    }
+
+    /** Continue an [ackEachChunk] download once the sink consumed the chunk it was given. */
+    fun downloadNextChunk(remotePath: String) {
+        if (android.os.Looper.myLooper() !== android.os.Looper.getMainLooper()) {
+            mainHandler.post { downloadNextChunk(remotePath) }
+            return
+        }
+        val t = transfers[remotePath] as? Transfer.Download ?: return
+        if (!t.ackEachChunk || !t.awaitingAck) return
+        t.awaitingAck = false
+        if (!readFileChunk(remotePath, t.received) && !paused && status == Status.Disconnected) {
+            if (transfers[remotePath] === t) {
+                transfers.remove(remotePath)
+                t.onDone("not connected")
+            }
         }
     }
 
@@ -956,7 +1003,7 @@ class WsClient(
         transfers.remove(remotePath)
     }
 
-    /** Streams [source] up in base64 chunks; waits for each ack before the next. */
+    /** Streams [source] up in base64 chunks; waits for each ack before the next. File reads run on IO. */
     fun uploadFile(
         remotePath: String,
         openSource: () -> java.io.InputStream?,
@@ -968,15 +1015,10 @@ class WsClient(
             mainHandler.post { uploadFile(remotePath, openSource, sizeHint, onProgress, onDone) }
             return
         }
-        val stream = runCatching { openSource() }.getOrNull()
-        if (stream == null) {
-            onDone("could not open selected file")
-            return
-        }
         replaceTransfer(remotePath)
-        val up = Transfer.Upload(remotePath, stream, openSource, sizeHint, onProgress, onDone)
+        val up = Transfer.Upload(remotePath, openSource, sizeHint, onProgress, onDone)
         transfers[remotePath] = up
-        if (!up.sendNext(this)) transfers.remove(remotePath)
+        readUploadChunk(up, reopen = false, skip = 0)
     }
 
     private fun onFChunk(m: JsonObject) {
@@ -1014,6 +1056,8 @@ class WsClient(
         if (done) {
             transfers.remove(path)
             t.onDone(null)
+        } else if (t.ackEachChunk && bytes.isNotEmpty()) {
+            t.awaitingAck = true
         } else if (!readFileChunk(path, at)) {
             transfers.remove(path)
             t.onDone("not connected")
@@ -1030,7 +1074,105 @@ class WsClient(
             return
         }
         t.acked(num(m, "size"))
-        if (!t.sendNext(this)) transfers.remove(path)
+        readUploadChunk(t, reopen = false, skip = 0)
+    }
+
+    private fun endUpload(up: Transfer.Upload, error: String?) {
+        if (transfers[up.path] === up) transfers.remove(up.path)
+        up.finish(error)
+    }
+
+    /** Opens, seeks and reads one chunk on IO, then posts the send-or-stop decision to the main thread. */
+    private fun readUploadChunk(up: Transfer.Upload, reopen: Boolean, skip: Long) {
+        if (up.closed) return
+        val gen = synchronized(up) { ++up.generation }
+        uploadScope.launch {
+            var failure: String? = null
+            var opened = false
+            var n = 0
+            var b64 = ""
+            try {
+                var s: java.io.InputStream? = null
+                if (reopen || up.stream == null) {
+                    val old = synchronized(up) { up.stream.also { up.stream = null } }
+                    old?.let { runCatching { it.close() } }
+                    val fresh = runCatching { up.openSource() }.getOrNull()
+                    if (fresh == null) {
+                        failure = if (reopen) "could not reopen the file to resume" else "could not open selected file"
+                    } else {
+                        var remaining = skip
+                        while (remaining > 0) {
+                            val k = fresh.skip(remaining)
+                            if (k <= 0) break
+                            remaining -= k
+                        }
+                        val keep = synchronized(up) {
+                            if (up.closed || up.generation != gen) false
+                            else {
+                                up.stream?.let { prev -> runCatching { prev.close() } }
+                                up.stream = fresh
+                                true
+                            }
+                        }
+                        if (!keep) {
+                            runCatching { fresh.close() }
+                            return@launch
+                        }
+                        s = fresh
+                        opened = true
+                    }
+                } else {
+                    s = up.stream
+                    opened = s != null
+                }
+                if (failure == null && opened) {
+                    val buf = ByteArray(192 * 1024)
+                    n = s!!.read(buf)
+                    if (n > 0) b64 = java.util.Base64.getEncoder().encodeToString(if (n == buf.size) buf else buf.copyOf(n))
+                }
+            } catch (e: Exception) {
+                failure = when {
+                    !opened && reopen -> "could not reopen the file to resume"
+                    !opened -> "could not open selected file"
+                    else -> e.message ?: "read failed"
+                }
+            }
+            val resultFailure = failure
+            val resultN = n
+            val resultB64 = b64
+            mainHandler.post {
+                if (up.closed || up.generation != gen || transfers[up.path] !== up) return@post
+                if (paused) return@post
+                when {
+                    resultFailure != null -> endUpload(up, resultFailure)
+                    resultN > 0 -> {
+                        val append = up.offset > 0
+                        up.offset += resultN
+                        if (!writeFileChunk(up.path, resultB64, append = append)) {
+                            up.offset -= resultN
+                            if (!paused && status == Status.Disconnected) endUpload(up, "not connected")
+                        } else up.onProgress(up.offset)
+                    }
+                    else -> {
+                        // An empty file still has to exist on the PC.
+                        if (up.offset == 0L && !up.createdEmpty) {
+                            up.createdEmpty = true
+                            if (!writeFileChunk(up.path, "", append = false)) {
+                                up.createdEmpty = false
+                                if (!paused && status == Status.Disconnected) endUpload(up, "not connected")
+                            }
+                        } else endUpload(up, null)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resumeUpload(up: Transfer.Upload) {
+        if (up.closed) return
+        up.offset = up.onRemote
+        up.createdEmpty = up.onRemote > 0
+        readUploadChunk(up, reopen = true, skip = up.onRemote)
     }
 
     private sealed class Transfer {
@@ -1039,85 +1181,44 @@ class WsClient(
             val sink: (ByteArray) -> Unit,
             val onProgress: (Long, Long?) -> Unit,
             val onDone: (String?) -> Unit,
+            val ackEachChunk: Boolean = false,
         ) : Transfer() {
             var received: Long = 0
+            var awaitingAck: Boolean = false
         }
 
         class Upload(
             val path: String,
-            var stream: java.io.InputStream,
-            private val reopen: () -> java.io.InputStream?,
+            val openSource: () -> java.io.InputStream?,
             val sizeHint: Long?,
             val onProgress: (Long) -> Unit,
             val onDone: (String?) -> Unit,
         ) : Transfer() {
             var offset: Long = 0
-            private var createdEmpty = false
-
-            /** Returns false when the stream is fully sent. */
-            fun sendNext(ws: WsClient): Boolean {
-                val buf = ByteArray(192 * 1024)
-                val n = try {
-                    stream.read(buf)
-                } catch (e: Exception) {
-                    onDone(e.message ?: "read failed")
-                    close()
-                    return false
-                }
-                // An empty file still has to exist on the PC.
-                if (n <= 0 && offset == 0L && !createdEmpty) {
-                    createdEmpty = true
-                    if (!ws.writeFileChunk(path, "", append = false)) {
-                        onDone("not connected")
-                        close()
-                        return false
-                    }
-                    return true
-                }
-                if (n <= 0) {
-                    onDone(null)
-                    close()
-                    return false
-                }
-                val b64 = java.util.Base64.getEncoder().encodeToString(if (n == buf.size) buf else buf.copyOf(n))
-                offset += n
-                if (!ws.writeFileChunk(path, b64, append = offset > n)) {
-                    onDone("not connected")
-                    close()
-                    return false
-                }
-                onProgress(offset)
-                return true
-            }
+            var createdEmpty = false
+            var onRemote: Long = 0
+            @Volatile var stream: java.io.InputStream? = null
+            @Volatile var closed = false
+            @Volatile var generation = 0
 
             fun finish(error: String?) {
                 onDone(error)
                 close()
             }
 
-            private var onRemote: Long = 0
-
             fun acked(totalOnRemote: Long?) {
                 if (totalOnRemote != null) { onRemote = totalOnRemote; onProgress(totalOnRemote) }
             }
 
-            /** Opens the source again past what the PC confirmed and goes on appending from there. */
-            fun resume(ws: WsClient): Boolean {
-                close()
-                val s = runCatching { reopen() }.getOrNull() ?: run { onDone("could not reopen the file to resume"); return false }
-                var skip = onRemote
-                while (skip > 0) { val k = s.skip(skip); if (k <= 0) break; skip -= k }
-                stream = s
-                offset = onRemote
-                createdEmpty = onRemote > 0
-                return sendNext(ws)
-            }
-
             fun close() {
-                try {
-                    stream.close()
-                } catch (_: java.io.IOException) {
+                closed = true
+                val s = synchronized(this) {
+                    generation++
+                    val current = stream
+                    stream = null
+                    current
                 }
+                if (s != null) runCatching { s.close() }
             }
         }
     }
@@ -1194,6 +1295,7 @@ class WsClient(
                 policy.reset()
                 reattachAll()
                 desktopResume?.invoke()
+                if (pcAudioOn) send(Proto.pcAudio(true))
                 send(Proto.proposalList())
             }
             "manifests" -> tools = Proto.parseTools(m)
@@ -1493,6 +1595,11 @@ class WsClient(
                 desktopNotice = if (bool(m, "allowed") == false) "The PC owner paused control. You can watch only." else ""
             }
             "pc_power" -> events.tryEmit(RhEvent.PowerDone(str(m, "action") ?: "", bool(m, "ok") == true, str(m, "error")))
+            "pc_audio" -> {
+                val ok = bool(m, "ok")
+                val on = bool(m, "on")
+                if (ok == false || (on == false && pcAudioOn)) resetPcAudio()
+            }
             "sources_list" -> {
                 val of = str(m, "of")
                 val got = (m["items"] as? JsonArray)?.mapNotNull { e ->

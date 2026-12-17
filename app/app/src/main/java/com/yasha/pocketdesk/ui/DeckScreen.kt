@@ -170,14 +170,27 @@ object PcSpeaker {
             player = p
             sink = s
             ws.audioSink = s
-            ws.sendRaw("""{"type":"pc_audio","on":true}""")
+            ws.onPcAudioReset = { reset(ws) }
+            ws.setPcAudio(true)
         } else {
-            ws.sendRaw("""{"type":"pc_audio","on":false}""")
+            ws.setPcAudio(false)
+            ws.onPcAudioReset = null
             if (ws.audioSink === sink) ws.audioSink = null
             sink = null
             player?.release()
             player = null
         }
+    }
+
+    /** The PC refused the speaker or the link ended: match the switch to what the daemon is doing. */
+    private fun reset(ws: WsClient) {
+        if (!on && player == null) return
+        on = false
+        ws.onPcAudioReset = null
+        if (ws.audioSink === sink) ws.audioSink = null
+        sink = null
+        player?.release()
+        player = null
     }
 
     /** Desktop audio owns the sink while open; restore the speaker sink if it was cleared. */

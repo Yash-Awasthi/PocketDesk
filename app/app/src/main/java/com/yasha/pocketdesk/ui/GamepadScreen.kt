@@ -42,6 +42,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.yasha.pocketdesk.WsClient
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
@@ -73,6 +75,16 @@ fun GamepadScreen(ws: WsClient, onClose: () -> Unit) {
     var right by remember { mutableStateOf(Offset.Zero) }
     val status by ws.gamepadStatus.collectAsState()
     val view = LocalView.current
+
+    fun releaseHeld() {
+        if (buttons == 0 && lt == 0 && rt == 0 && left == Offset.Zero && right == Offset.Zero) return
+        buttons = 0; lt = 0; rt = 0; left = Offset.Zero; right = Offset.Zero
+        ws.sendRaw(buildJsonObject {
+            put("type", "pc_gamepad"); put("pad", 0); put("buttons", 0); put("lt", 0); put("rt", 0)
+            put("lx", 0); put("ly", 0); put("rx", 0); put("ry", 0)
+        }.toString())
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { releaseHeld() }
 
     LaunchedEffect(Unit) { ws.sendRaw(buildJsonObject { put("type", "pc_gamepad_status") }.toString()) }
     // Sent at most 125 times a second, and only when something changed.
@@ -151,10 +163,14 @@ private fun PadButton(label: String, modifier: Modifier = Modifier, round: Boole
             .background(if (down) MaterialTheme.colorScheme.primary else color)
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    down = true; onPress(true)
-                    do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
-                    down = false; onPress(false)
+                    try {
+                        awaitFirstDown(requireUnconsumed = false)
+                        down = true; onPress(true)
+                        do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
+                        down = false; onPress(false)
+                    } finally {
+                        if (down) { down = false; onPress(false) }
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
@@ -200,17 +216,20 @@ private fun Stick(side: androidx.compose.ui.unit.Dp, onMove: (Offset) -> Unit, o
                         knob = v
                         onMove(Offset(v.x / radius, v.y / radius))
                     }
-                    at(start.position)
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        val c = e.changes.firstOrNull { it.id == start.id } ?: break
-                        if (!c.pressed) break
-                        if (c.positionChange() != Offset.Zero) moved = true
-                        at(c.position)
+                    try {
+                        at(start.position)
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull { it.id == start.id } ?: break
+                            if (!c.pressed) break
+                            if (c.positionChange() != Offset.Zero) moved = true
+                            at(c.position)
+                        }
+                        if (!moved) { onClick(true); onClick(false) }
+                    } finally {
+                        knob = Offset.Zero
+                        onMove(Offset.Zero)
                     }
-                    if (!moved) { onClick(true); onClick(false) }
-                    knob = Offset.Zero
-                    onMove(Offset.Zero)
                 }
             },
         contentAlignment = Alignment.Center,

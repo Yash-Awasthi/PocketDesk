@@ -120,7 +120,7 @@ export default function remoteHandlers(ctx) {
         if (!videoWatchers.size) video.stop();
       }
       if (desktopWatchers.delete(ws)) stopFrameStreamFor(ws);
-      if (audioListeners.delete(ws)) syncAudio();
+      if (!ws._pcAudio && audioListeners.delete(ws)) syncAudio();
       // Codecs the phone can decode, best first (av1, hevc, h264); older clients send none and get H.264.
       ws._codecs = Array.isArray(msg.codecs)
         ? msg.codecs.filter((c) => ["av1", "hevc", "h264"].includes(c))

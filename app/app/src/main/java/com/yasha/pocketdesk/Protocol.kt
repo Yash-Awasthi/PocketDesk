@@ -418,6 +418,7 @@ object Proto {
         put("type", "history_resume"); put("agent", agent); put("id", id); if (terminal) put("mode", "terminal")
     }
     fun pcPower(action: String) = obj { put("type", "pc_power"); put("action", action) }
+    fun pcAudio(on: Boolean) = obj { put("type", "pc_audio"); put("on", on) }
     fun chatPermission(id: String, mode: String) = obj { put("type", "chat_permission"); put("id", id); put("mode", mode) }
     fun fsZip(path: String) = obj { put("type", "fs_zip"); put("path", path) }
     fun fsThumb(path: String, size: Int) = obj { put("type", "fs_thumb"); put("path", path); put("size", size) }
