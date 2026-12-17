@@ -110,6 +110,27 @@ still does `Array.from(batch)` (`iroh_link.js` ~246) and every read copies a num
 - Then remove every `Array.from`, `[...Buffer.from(...)]` and number-array copy in `daemon/src/iroh_link.js`,
   and rerun B.
 
+## Next
+
+### 1. Version 1.0.0
+
+Move every version from 0.11.2 to 1.0.0. `daemon/scripts/release.mjs` refuses a tag unless these all match:
+
+- `VERSION`
+- `daemon/package.json` and `daemon/package-lock.json` (both `version` fields): `npm version 1.0.0 --no-git-tag-version` in `daemon/`
+- `app/app/build.gradle.kts`: `versionName = "1.0.0"`, and bump `versionCode` (27 -> 28)
+- `native/Cargo.toml` `[workspace.package] version`, then `cargo update -w` in `native/` to refresh `native/Cargo.lock`
+
+Check: `git grep -n "0\.11\.2"` finds nothing relevant; `daemon/test/release-version.unit.test.mjs` passes. Tagging `v1.0.0`
+then runs `.github/workflows/release.yml`.
+
+### 2. Have something like Skydive
+
+Scope to be defined.
+
+### 3. CI after the transport push
+
+Fix whatever the CI run for the transport commits reports (`ci.yml`, `supply-chain.yml`, `goldens.yml`).
 ## Not worth changing
 
 - The JSON keepalive in `iroh_link.js` and `WsClient.kt`: it is how the app notices a dead link and redials.
