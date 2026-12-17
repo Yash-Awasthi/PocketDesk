@@ -14,7 +14,9 @@ the PocketDesk pairing page (the QR) for this PC in their browser.
 - Default ports: daemon `8765` (`wss://<pc>:8765/ws`), loopback page `8775` (`port + 10`),
   phone WebDAV `8785` (`port + 20`), CLI loopback `4679`.
 - State dir: `%USERPROFILE%\.pocketdesk` on Windows, `~/.pocketdesk` on macOS/Linux
-  (`config.json` holds `port`, `token`, `tls`).
+  (`config.json` holds `port`, `token`, `tls`). `RH_HOME` relocates it; on macOS/Linux
+  `bash install.sh --dir <path>` installs there and passes `RH_HOME` to the service. Layout and
+  internals: `ARCHITECTURE.md`.
 - First run generates a self-signed certificate and enables TLS. Without TLS the daemon answers
   loopback only (phones need TLS).
 

@@ -64,3 +64,9 @@ No Android device and no Unix machine were available. These by-hand checks remai
 - **R2-AU-04 (C3, held input cleanup):** Hold a button, then background the app, switch screens and rotate the device; confirm nothing stays pressed on the PC.
 - **R2-AU-10 (C4, PC speaker reconcile):** Turn the speaker on, switch PCs or reconnect, and confirm audio resumes or the switch turns off; test against a Mac that refuses.
 - **R2-CC-08 (D1, Unix installer):** Install to the default path and to `--dir /opt/pocketdesk` on a Unix box.
+
+## Final pass (4287d43)
+
+- Daemon full suite 205/205 (one earlier `approvals.test.mjs` timeout; passes standalone and on rerun), Android `assembleDebug` + `testDebugUnitTest`, Rust `cargo build/test --release`, and `bash -n` on the four Unix scripts all pass.
+- Planted-file vcam check (elevated): a file with its own `Users:(F)` ACL is reset to the inherited ACL; folder owner is Administrators.
+- Still pending on hardware: R2-AK-10, R2-AK-11, R2-AU-04, R2-AU-10 (Android device), R2-CC-08 (Unix machine).

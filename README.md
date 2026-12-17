@@ -552,24 +552,6 @@ Proposals auto-expire after 5 minutes.
 
 ---
 
-## 🆚 Comparison
-
-| | PocketDesk | claude-code-hermit | OpenAI Codex |
-|---|---|---|---|
-| **Type** | Multi-agent bridge | Claude Code plugin | Local coding agent |
-| **Agents** | Any CLI tool | Claude only | Codex only |
-| **Mobile App** | ✅ Android (Kotlin) | ❌ | ❌ |
-| **Live Terminal** | ✅ Full PTY | ❌ | ❌ |
-| **Plugin System** | ✅ JS plugins + hooks | ✅ Extension points | ❌ |
-| **Proposal/Approval** | ✅ Built-in | ✅ Operator-gated | ❌ |
-| **Dashboard** | ✅ Real-time stats | ❌ | ❌ |
-| **AI Chat** | ✅ Streaming | ✅ (Claude native) | ✅ (Codex native) |
-| **TLS + Pinning** | ✅ SHA-256 | ❌ | ❌ |
-| **Cost** | Free | Free (needs Claude sub) | Free (needs API key) |
-| **Language** | Node.js | TypeScript | Rust |
-
----
-
 ## 📖 Protocol (v4)
 
 JSON frames; binary payloads are base64.
@@ -709,15 +691,6 @@ PocketDesk/
 - **Two-factor pairing**: optional authenticator code before the master token can pair a new device; paired devices keep their own tokens.
 - **At the PC**: a red frame and a viewer bar show when someone is connected; with *Ask before someone views this PC* on, the Allow button ignores keys for the first 1.5 s so typing cannot approve by accident.
 - **No open ports**: Reach the PC over LAN or iroh. **Do not** port-forward to the internet — the protocol has full shell control of your PC.
-
-### Responsible use
-
-PocketDesk is a remote-control tool: it can stream a screen, inject input and lend a
-camera. Use it only on machines you own or are responsible for, and only for your own
-work. **Do not use it during a proctored assessment, interview, or exam**, and do not
-use it to drive another person's session — that is cheating, and it breaks the platform's
-terms even where the platform cannot see it. PocketDesk deliberately stays visible to
-the machine it runs on, so the owner can block or stop it.
 
 
 ---
