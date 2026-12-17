@@ -195,6 +195,15 @@ async function main() {
     "only absolute pointer moves are taken from datagrams",
     datagrams.at(-1)?.fx === 0.4 && !datagrams.some((d) => d.click || d.wheel),
   );
+  const moved = (fx, seq) => [...Buffer.from(JSON.stringify({ type: "desktop_mouse", fx, fy: 0.2, seq }))];
+  conn.sendDatagram(moved(0.6, 2));
+  for (let i = 0; i < 20 && datagrams.at(-1)?.fx !== 0.6; i++) await new Promise((r) => setTimeout(r, 50));
+  conn.sendDatagram(moved(0.8, 1));
+  await new Promise((r) => setTimeout(r, 100));
+  check("an older datagram move is ignored", datagrams.at(-1)?.fx === 0.6);
+  conn.sendDatagram(moved(0.7, 3));
+  for (let i = 0; i < 20 && datagrams.at(-1)?.fx !== 0.7; i++) await new Promise((r) => setTimeout(r, 50));
+  check("a newer datagram move is applied", datagrams.at(-1)?.fx === 0.7);
   sock.close();
 
   await teardown(tmp);

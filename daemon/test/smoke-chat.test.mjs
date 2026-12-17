@@ -1,12 +1,31 @@
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import WebSocket from "ws";
 import { waitForHealth } from "./helpers.mjs";
 
-const PORT = 8796;
 const TOKEN = "chattoken";
+
+async function freePorts(n) {
+  const servers = await Promise.all(
+    Array.from(
+      { length: n },
+      () =>
+        new Promise((resolve, reject) => {
+          const s = net.createServer();
+          s.once("error", reject);
+          s.listen(0, "127.0.0.1", () => resolve(s));
+        }),
+    ),
+  );
+  const ports = servers.map((s) => s.address().port);
+  await Promise.all(servers.map((s) => new Promise((resolve) => s.close(resolve))));
+  return ports;
+}
+
+const [PORT, CLI_PORT, LOCAL_PORT, DAV_PORT, USB_PORT] = await freePorts(5);
 
 // Real path as git reports it: macOS tmp sits behind a /var symlink, Windows CI tmp is an 8.3 short name.
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "rh-chat-")));
@@ -56,11 +75,14 @@ const daemon = spawn(process.execPath, ["src/index.js"], {
   env: {
     ...process.env,
     RH_PORT: String(PORT),
-    RH_CLI_PORT: String(PORT + 1),
+    RH_CLI_PORT: String(CLI_PORT),
+    RH_LOCAL_PORT: String(LOCAL_PORT),
+    RH_DAV_PORT: String(DAV_PORT),
+    RH_USB_PORT: String(USB_PORT),
     RH_TOKEN: TOKEN,
     RH_MANIFESTS: tmp,
-    POCKETDESK_DATA: ".pocketdesk-test-" + PORT,
-    RH_HOME: path.join(os.tmpdir(), "rh-home-" + PORT),
+    POCKETDESK_DATA: path.join(tmp, "data"),
+    RH_HOME: path.join(tmp, "home"),
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -200,6 +222,8 @@ async function run() {
     failures.push(e.message);
   } finally {
     daemon.kill();
+    await new Promise((r) => (daemon.exitCode === null ? daemon.once("exit", r) : r()));
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 await run();

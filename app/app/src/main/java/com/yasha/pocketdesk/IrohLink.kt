@@ -42,6 +42,7 @@ class IrohLink(
     private val outbox = Channel<ByteArray>(Channel.UNLIMITED)
     private val closed = AtomicBoolean(false)
     @Volatile private var conn: Connection? = null
+    @Volatile private var maxDatagram = -1L
 
     fun start(onOpen: () -> Unit) {
         scope.launch {
@@ -50,6 +51,7 @@ class IrohLink(
                 // An unreachable PC or dead network never fails on its own; the timeout hands over to the reconnect.
                 val c = kotlinx.coroutines.withTimeout(CONNECT_TIMEOUT_MS) { Node.endpoint(addr.relayUrl()).connect(addr, ALPN) }
                 conn = c
+                maxDatagram = -1L
                 val bi = c.openBi()
                 val send = bi.send()
                 scope.launch {
@@ -94,9 +96,12 @@ class IrohLink(
     fun sendDatagram(data: ByteArray): Boolean {
         if (closed.get()) return false
         val c = conn ?: return false
-        val max = runCatching { c.maxDatagramSize()?.toLong() }.getOrNull() ?: return false
+        if (maxDatagram < 0) maxDatagram = runCatching { c.maxDatagramSize()?.toLong() }.getOrNull() ?: 0L
+        val max = maxDatagram
         if (max <= 0 || data.size.toLong() > max) return false
-        return runCatching { c.sendDatagram(data); true }.getOrDefault(false)
+        val ok = runCatching { c.sendDatagram(data); true }.getOrDefault(false)
+        if (!ok) maxDatagram = -1L
+        return ok
     }
 
     private val uploads = Channel<ByteArray>(Channel.UNLIMITED)

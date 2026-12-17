@@ -129,22 +129,24 @@ function keepalive(io) {
  * Only absolute pointer moves may arrive unreliably: a lost or reordered one is corrected by the next,
  * while clicks, keys and relative moves must not be lost.
  */
-function isPointerMove(buf) {
+function parsePointerMove(buf) {
   let m;
   try {
     m = JSON.parse(buf.toString());
   } catch {
-    return false;
+    return null;
   }
-  return (
-    m?.type === "desktop_mouse" &&
-    (typeof m.fx === "number" || typeof m.x === "number") &&
-    m.click == null &&
-    m.wheel == null &&
-    m.hwheel == null &&
-    m.press == null &&
-    m.button == null
-  );
+  if (
+    m?.type !== "desktop_mouse" ||
+    !(typeof m.fx === "number" || typeof m.x === "number") ||
+    m.click != null ||
+    m.wheel != null ||
+    m.hwheel != null ||
+    m.press != null ||
+    m.button != null
+  )
+    return null;
+  return m;
 }
 
 /** Length-prefixed frames read in large chunks instead of one native read per field. */
@@ -419,6 +421,7 @@ export class IrohSocket extends EventEmitter {
     this._audioDead = false;
     this._audioQueue = [];
     this._audioQueued = 0;
+    this._lastMoveSeq = -Infinity;
     this._readLoop(bi.recv)
       .catch(() => {})
       .finally(() => this._closed(1006));
@@ -441,7 +444,13 @@ export class IrohSocket extends EventEmitter {
       }
       if (!this._authed || !this._caps?.has("input_datagram") || !d?.length) continue;
       const buf = Buffer.from(d);
-      if (isPointerMove(buf)) this.emit("message", buf);
+      const move = parsePointerMove(buf);
+      if (!move) continue;
+      if (typeof move.seq === "number") {
+        if (move.seq <= this._lastMoveSeq) continue;
+        this._lastMoveSeq = move.seq;
+      }
+      this.emit("message", buf);
     }
   }
 
@@ -538,7 +547,19 @@ export class IrohSocket extends EventEmitter {
       gop.times.push(now);
       this._opening = this._opening
         .then(async () => {
+          // A previous keyframe may still be in this chain, before it became this._gop.
+          const pending = this._gop;
+          if (pending) {
+            if (pending.queued > 0 || late) pending.reset();
+            else pending.finish();
+            this._gop = null;
+          }
+          if (this.readyState !== 1) return;
           const st = await this.conn.openUni();
+          if (this.readyState !== 1) {
+            st.reset(0n).catch(() => {});
+            return;
+          }
           await st.setPriority(++this._prio).catch(() => {});
           this._gop = streamWriter(st);
           const id = Buffer.alloc(4);

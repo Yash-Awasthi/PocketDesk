@@ -307,6 +307,7 @@ class WsClient(
     /** The `t` of the last desktop_pong, so a ping sent after a network change can be matched. */
     @Volatile private var lastPongT = 0L
     private val NETWORK_FALLBACK_MS = 5_000L
+    private val pointerSeq = java.util.concurrent.atomic.AtomicLong(0)
 
     /** Keepalive over iroh (the ws path has OkHttp's own pingInterval). */
     private val KEEPALIVE_INTERVAL_MS = 20_000L
@@ -729,7 +730,11 @@ class WsClient(
     private fun control(line: String): Boolean = !desktopViewOnly && !desktopInputPaused && send(line)
     /** Pointer moves may ride QUIC datagrams when both sides negotiated them; otherwise control. */
     private fun sendPointer(line: String): Boolean {
-        if ("input_datagram" in serverCaps) irohLink.get()?.let { if (it.sendDatagram(line.toByteArray(Charsets.UTF_8))) return true }
+        if ("input_datagram" in serverCaps) irohLink.get()?.let { link ->
+            val seq = pointerSeq.incrementAndGet()
+            val payload = line.removeSuffix("}") + ""","seq":$seq}"""
+            if (link.sendDatagram(payload.toByteArray(Charsets.UTF_8))) return true
+        }
         return send(line)
     }
     private fun pointer(line: String): Boolean = !desktopViewOnly && !desktopInputPaused && sendPointer(line)
