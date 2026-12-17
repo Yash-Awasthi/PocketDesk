@@ -391,6 +391,9 @@ export function av1WithSequenceHeader(header, frame) {
  * Emits "packet" ({ kind, data }) while running and "audio" (ADTS frames) when a native helper captures
  * sound.
  */
+const ENCODER_RETRY_MS = 60_000;
+const STARTUP_TIMEOUT_MS = 8000;
+
 export class DesktopVideo extends EventEmitter {
   constructor({ ffmpeg = process.env.FFMPEG_PATH || "ffmpeg", native = null, ffmpegOk = () => true } = {}) {
     super();
@@ -405,6 +408,7 @@ export class DesktopVideo extends EventEmitter {
     this.codecs = ["h264"];
     this.audio = false;
     this.failed = new Set();
+    this.failedAt = new Map();
     this.preset = "balanced";
     this.capKbps = 0;
     this.monitor = null;
@@ -452,10 +456,21 @@ export class DesktopVideo extends EventEmitter {
     return true;
   }
 
+  _markFailed(enc) {
+    this.failed.add(enc);
+    this.failedAt.set(enc, Date.now());
+  }
+
+  _isFailed(enc, now = Date.now()) {
+    if (!this.failed.has(enc)) return false;
+    const at = this.failedAt.get(enc);
+    return at == null || now - at < ENCODER_RETRY_MS;
+  }
+
   /** ffmpeg encoders to try, in the viewers' codec order; ones that failed where a later one worked are skipped. */
   candidates(platform = IS_WAYLAND ? "wayland" : process.platform) {
     const order = (ENCODER_ORDER[platform] || []).filter(
-      (e) => this.codecs.includes(codecOf(e)) && !this.failed.has(e),
+      (e) => this.codecs.includes(codecOf(e)) && !this._isFailed(e),
     );
     return order.sort((a, b) => this.codecs.indexOf(codecOf(a)) - this.codecs.indexOf(codecOf(b)));
   }
@@ -473,8 +488,10 @@ export class DesktopVideo extends EventEmitter {
         const ok = await this._spawn(enc, gen);
         if (gen !== this.gen) return null;
         if (ok) {
-          // Earlier ones failed while capture worked: their encoder or GPU is missing, not the screen.
-          for (const t of tried) this.failed.add(t);
+          // Earlier ones failed while capture worked: skip them for a while, then retry in case it was transient.
+          for (const t of tried) this._markFailed(t);
+          this.failed.delete(enc);
+          this.failedAt.delete(enc);
           this.encoder = enc;
           this.codec = codecOf(enc);
           return enc;
@@ -522,7 +539,7 @@ export class DesktopVideo extends EventEmitter {
       codecs: this.codecs,
       audio: this.audio,
     };
-    return this.native
+    const run = this.native
       .start(
         opts,
         ({ kind, data, codec }) => {
@@ -553,11 +570,37 @@ export class DesktopVideo extends EventEmitter {
         },
         () => false,
       );
+    return new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          this.native.stop();
+        } catch {}
+        resolve(false);
+      }, STARTUP_TIMEOUT_MS);
+      timer.unref?.();
+      run.then((ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      });
+    });
   }
 
-  /** True once the first packet arrives; false if ffmpeg dies first. */
+  /** True once the first packet arrives; false if ffmpeg dies or stalls before starting. */
   _spawn(enc, gen) {
     return new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(ok);
+      };
       const [bin, args] = IS_WAYLAND
         ? ["wf-recorder", wfRecorderArgs(enc, presetWithCap(this.preset, this.capKbps), this.monitor)]
         : [this.ffmpeg, ffmpegArgs(enc, this.preset, this.monitor, process.platform, this.capKbps)];
@@ -565,7 +608,7 @@ export class DesktopVideo extends EventEmitter {
       try {
         proc = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       } catch {
-        return resolve(false);
+        return finish(false);
       }
       this.child = proc;
       const live = () => gen === this.gen && this.child === proc;
@@ -574,6 +617,15 @@ export class DesktopVideo extends EventEmitter {
       let av1Header = null;
       let started = false;
       let err = "";
+      timer = setTimeout(() => {
+        if (settled || started) return;
+        try {
+          proc.kill();
+        } catch {}
+        this.lastError = "encoder startup timeout";
+        finish(false);
+      }, STARTUP_TIMEOUT_MS);
+      timer.unref?.();
       proc.stderr.on("data", (d) => {
         err = (err + d).slice(-2000);
       });
@@ -583,6 +635,7 @@ export class DesktopVideo extends EventEmitter {
           packets = demux.push(chunk);
         } catch {
           proc.kill();
+          if (!started) finish(false);
           return;
         }
         for (const pkt of packets) {
@@ -591,7 +644,7 @@ export class DesktopVideo extends EventEmitter {
             started = true;
             this.proc = proc;
             this.codec = codec;
-            resolve(true);
+            finish(true);
           }
           if (pkt.kind === KIND.config) {
             if (codec === "av1") av1Header = pkt.data;
@@ -605,13 +658,16 @@ export class DesktopVideo extends EventEmitter {
           );
         }
       });
-      proc.on("error", () => {
-        if (!started) resolve(false);
+      proc.on("error", (e) => {
+        if (!started) {
+          this.lastError = e?.message || "encoder failed to start";
+          finish(false);
+        }
       });
       proc.on("exit", () => {
         if (!started) {
           this.lastError = err.trim();
-          return resolve(false);
+          return finish(false);
         }
         if (live()) {
           this.child = this.proc = null;
