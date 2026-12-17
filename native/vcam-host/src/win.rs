@@ -4,7 +4,9 @@
 
 use std::ffi::c_void;
 use std::io::Read;
-use std::path::PathBuf;
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use pocketdesk_vcam::{DEFAULT_MAPPING_NAME, LOCAL_MAPPING_NAME, MAX_FRAME_BYTES, SharedFrameMapping};
@@ -92,15 +94,62 @@ fn set_values(subkey: &str, values: &[(Option<&str>, &str)]) -> Result<(), Strin
 }
 
 // COM registration of the media source, and the Frame Server source entry that names it.
+fn icacls(dir: &Path, args: &[&str]) -> Result<(), String> {
+    let out = Command::new("icacls")
+        .arg(dir)
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot run icacls on {}: {e}", dir.display()))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("icacls failed on {}: {}", dir.display(), String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
 fn register() -> Result<(), String> {
     let src = dll()?;
     let dir = PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join(r"PocketDesk\vcam");
+    // A normal user may have created this folder first as a link to somewhere else they control.
+    if let Ok(md) = std::fs::symlink_metadata(&dir) {
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            std::fs::remove_dir(&dir)
+                .or_else(|_| std::fs::remove_file(&dir))
+                .map_err(|e| format!("cannot remove link {}: {e}", dir.display()))?;
+        }
+    }
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // Only Administrators and SYSTEM may change the folder; Users keep read and execute so the camera loads.
+    icacls(&dir, &["/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"])?;
+    icacls(
+        &dir,
+        &[
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-32-544:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-545:(OI)(CI)RX",
+            "/Q",
+        ],
+    )?;
     // A camera in use keeps the old copy locked; the new one then goes beside it.
     let dll = [dir.join("pocketdesk_vcam.dll"), dir.join(format!("pocketdesk_vcam-{}.dll", std::process::id()))]
         .into_iter()
         .find(|d| std::fs::copy(&src, d).is_ok())
         .ok_or_else(|| format!("cannot copy the camera into {}", dir.display()))?;
+    // Old copies may still be locked by a running camera app; every failure here is fine.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("pocketdesk_vcam-") && name.ends_with(".dll") && entry.path() != dll {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
     set_values(&format!(r"{CLASSES}\{CLSID}"), &[(None, "PocketDesk Virtual Camera Media Source")])?;
     set_values(&format!(r"{CLASSES}\{CLSID}\InprocServer32"), &[(None, &dll.to_string_lossy()), (Some("ThreadingModel"), "Both")])?;
     set_values(&format!(r"{FRAMESERVER}\{CLSID}"), &[(Some("FriendlyName"), FRIENDLY_NAME)])

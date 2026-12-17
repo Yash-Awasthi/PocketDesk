@@ -629,7 +629,7 @@ export function start(config, { onTokenRotated } = {}) {
   });
 
   function broadcast(obj) {
-    for (const ws of wss.clients) if (ws._authed) send(ws, obj);
+    for (const ws of wss.clients) if (ws._authed && !stale(ws)) send(ws, obj);
   }
 
   // A slept or dropped phone leaves a half-open TCP the daemon still counts as connected; ping each
@@ -750,6 +750,7 @@ export function start(config, { onTokenRotated } = {}) {
   }
 
   function send(ws, obj) {
+    if (stale(ws)) return;
     if (ws.readyState === 1) ws.send(JSON.stringify(obj));
   }
 

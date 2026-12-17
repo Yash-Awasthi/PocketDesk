@@ -118,6 +118,21 @@ async function main() {
   const stats = await liveB.c.next((m) => m.type === "stream_stats", 8000);
   check("a device-token socket survives a master rotation", stats.type === "stream_stats");
 
+  // A socket holding the rotated master receives nothing more; a fresh one still gets broadcasts.
+  const staleBroadcasts = [];
+  liveMaster.c.ws.on("message", (raw) => staleBroadcasts.push(raw.toString()));
+  const freshMaster = await open({ token: m2, name: "fresh" });
+  liveB.c.send({ type: "propose", summary: "broadcast after rotation", detail: {} });
+  const freshProposal = await freshMaster.c.next((m) => m.type === "proposal_created", 8000);
+  const devProposal = await liveB.c.next((m) => m.type === "proposal_created", 8000);
+  await new Promise((r) => setTimeout(r, 400));
+  check(
+    "a freshly authenticated socket receives broadcasts",
+    freshProposal.proposal?.summary === "broadcast after rotation" &&
+      devProposal.proposal?.summary === "broadcast after rotation",
+  );
+  check("a stale master socket receives no broadcasts after rotation", staleBroadcasts.length === 0);
+
   const oldMasterAgain = await hello({ token: m1 });
   check("the first master is still refused after a second rotation", oldMasterAgain.first === 4003);
   await oldMasterAgain.c.close();
@@ -125,6 +140,7 @@ async function main() {
   check("the current master pairs again after the rotation", newMaster.first.type === "welcome");
   await newMaster.c.close();
 
+  await freshMaster.c.close();
   await liveB.c.close();
   await second.c.close();
   await first.c.close();
