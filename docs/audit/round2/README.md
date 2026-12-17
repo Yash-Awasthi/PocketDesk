@@ -14,8 +14,9 @@ Status: initial investigation complete across all six areas; findings are candid
 - Cross-area duplicates: Iroh lease (`R2-AK-01`/`R2-CC-03`), transfer table collision (`R2-AK-07`/`R2-AU-07`/`R2-CC-10`), RH_HOME relocation (`R2-DC-10`/`R2-DH-11`/`R2-CC-04`), token persistence (`R2-DC-09`/`R2-CC-12`), hook-trust (`R2-DC-03`/`R2-DH-06`).
 
 ## Repair pass status
-- **Fixed and verified:** R2-DC-01..11, R2-DH-01..12, R2-DM-01..12, R2-AK-01..09, R2-AK-12, R2-AU-01..03, R2-AU-05..09, R2-AU-11, R2-AU-12, R2-CC-01..06, R2-CC-09..12.
-- **Still open (intentional or deferred):** R2-DC-12 (master-token socket broadcast revalidation), R2-AK-10/R2-AK-11 (upload IO off-main / bounded download queue), R2-AU-04 (cancelled gesture held-state cleanup), R2-AU-10 (PcSpeaker reconnect/reply reconciliation), R2-CC-07 (vcam ProgramData ACL hardening), R2-CC-08 (Unix installer env consistency).
+- **Fixed and verified:** R2-DC-01..12, R2-DH-01..12, R2-DM-01..12, R2-AK-01..09, R2-AK-12, R2-AU-01..03, R2-AU-05..09, R2-AU-11, R2-AU-12, R2-CC-01..07, R2-CC-09..12.
+- **Code done, hardware check pending (not verified):** R2-AK-10, R2-AK-11, R2-AU-04, R2-AU-10, R2-CC-08. Implementation and non-device tests are complete; device and Unix checks are listed under "Not yet verified on hardware" in `docs/audit/verification.md`.
+- **Behavior restored:** A1-A3 restored startup RedMode, the unguarded protected-window sweep, and platform-agnostic `kvm_in`; full-control capture, clipboard, and clippy behavior is unchanged.
 - **Left out by instruction:** DM-30, DM-52, DM-53, DC-18. Capture logic (`desktop/capture.js` etc.) kept unchanged in this pass.
 
 Rules:

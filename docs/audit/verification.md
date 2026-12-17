@@ -36,3 +36,31 @@ All finding statuses and remaining approval-gated items are tracked in `docs/aud
 - Android `:app:compileDebugKotlin` and `:app:testDebugUnitTest`: BUILD SUCCESSFUL.
 - Native `cargo check -p pocketdesk-pad -p pocketdesk-vcam`: pass.
 - Remaining deferred round-2 items: R2-DC-12, R2-AK-10/11, R2-AU-04/10, R2-CC-07/08 (see `round2/README.md`).
+
+## Remaining plan pass
+
+- Fixed and verified in this pass: **R2-DC-12** (rotated-token sockets receive no broadcasts) and **R2-CC-07** (vcam folder link check, Administrators/SYSTEM ACL, Users read/execute, stale versioned DLL cleanup).
+- Code done, hardware check pending (not verified): **R2-AK-10**, **R2-AK-11**, **R2-AU-04**, **R2-AU-10**, **R2-CC-08**. Automated coverage: Android JVM transfer tests (off-main upload open/read, replacement, `ackEachChunk` gating, speaker reset and welcome re-send) and Unix installer static checks in `daemon/test/installer.unit.test.mjs`.
+- Behavior restoration (A1-A3): startup RedMode is armed again, the original protected-window sweep is restored, and `kvm_in` has no platform restriction. Full-control capture, clipboard and clippy behavior is preserved.
+- Daemon `npm run check` and `npm run typecheck`: pass.
+- Daemon full suite: **205 pass, 0 fail** (two failures in a prior run were stale listeners/temp state from an interrupted duplicate run; clean rerun passed).
+- Android `:app:assembleDebug` and `:app:testDebugUnitTest` (including `WsClientTransferTest`): BUILD SUCCESSFUL.
+- Native `cargo test --release` (workspace): pass (14 passed, 5 GPU tests ignored as designed; `pocketdesk-vcam` and `pocketdesk-vcam-host` build and test).
+- Shell checks: `bash -n` on `install.sh`, `uninstall.sh`, `pocketdesk.sh`, `daemon/scripts/unix/pocketdesk`; `--dir` with no value fails with a clear error.
+- B2 elevated Windows check (run as Administrator on this Windows host, then cleaned up):
+  1. Pre-created `C:\ProgramData\PocketDesk\vcam` and ran `pocketdesk-vcam-host.exe --register`.
+  2. Confirmed folder owner `BUILTIN\Administrators`, ACL `BUILTIN\Users:(OI)(CI)(RX)`, `NT AUTHORITY\SYSTEM:(OI)(CI)(F)`, `BUILTIN\Administrators:(OI)(CI)(F)`, and a stale `pocketdesk_vcam-*.dll` removed.
+  3. Repeated with a junction planted at the folder: the junction was removed and replaced by a real folder owned by Administrators.
+  4. Re-ran `--register` with `pocketdesk_vcam.dll` held open without write sharing: succeeded through a versioned DLL; after unlocking, the next `--register` removed the old versioned copy.
+  5. `--status` reported registered/unregistered; `--unregister` and cleanup left no PocketDesk ProgramData folder or registration keys.
+  6. Camera app visual appearance (step 4 of the plan) was not checked in this non-interactive session; registration, ACL, junction and lock checks passed.
+
+## Not yet verified on hardware
+
+No Android device and no Unix machine were available. These by-hand checks remain pending (code is done; the non-device tests above pass):
+
+- **R2-AK-10 (C1, upload IO):** Verify by hand with a large file and with a cloud-backed file.
+- **R2-AK-11 (C2, bounded download queue):** Download a large file onto slow storage and watch memory; check cancel and error cases still end cleanly.
+- **R2-AU-04 (C3, held input cleanup):** Hold a button, then background the app, switch screens and rotate the device; confirm nothing stays pressed on the PC.
+- **R2-AU-10 (C4, PC speaker reconcile):** Turn the speaker on, switch PCs or reconnect, and confirm audio resumes or the switch turns off; test against a Mac that refuses.
+- **R2-CC-08 (D1, Unix installer):** Install to the default path and to `--dir /opt/pocketdesk` on a Unix box.

@@ -465,11 +465,7 @@ export default function kvmHandlers(ctx) {
     },
     /** The pointer and keys of a PC whose pointer crossed over to this one. */
     async kvm_in(ws, msg) {
-      if (
-        !access.controlAllowed ||
-        ws._viewOnly ||
-        ws._viewOnlyForced
-      ) {
+      if (!access.controlAllowed || ws._viewOnly || ws._viewOnlyForced) {
         if (recv.owner === ws) {
           release();
           recv.owner = null;
