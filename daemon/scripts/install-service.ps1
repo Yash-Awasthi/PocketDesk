@@ -47,6 +47,8 @@ if ($Protect) {
     $ff = Join-Path $InstallDir "ffmpeg\ffmpeg.exe"
     if (-not (Test-Path $ff)) { $ff = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source }
     if ($ff) { New-Item -ItemType Directory -Force (Join-Path $Protect "ffmpeg") | Out-Null; Copy-Item $ff (Join-Path $Protect "ffmpeg\ffmpeg.exe") -Force }
+    $native = Join-Path $InstallDir "app\native"
+    if (Test-Path $native) { robocopy $native (Join-Path $Protect "native") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null }
     Set-Content -Path (Join-Path $Protect "PocketDesk.ini") -Value (Join-Path $Protect "daemon")
 
     # Autostart at logon, registered here where we are already elevated. RunLevel Highest starts the
@@ -127,6 +129,8 @@ if ($Console) {
     Copy-Item (Join-Path (Split-Path -Parent $DaemonDir) "VERSION") $root -Force
     $srcFfmpeg = Join-Path $InstallDir "ffmpeg"
     if (Test-Path (Join-Path $srcFfmpeg "ffmpeg.exe")) { robocopy $srcFfmpeg (Join-Path $root "ffmpeg") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null }
+    $native = Join-Path $InstallDir "app\native"
+    if (Test-Path $native) { robocopy $native (Join-Path $root "native") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null }
 
     # Compile the launcher directly into the protected root.
     & $csc /nologo /target:exe /out:$consoleExe /r:System.dll $consoleSrc

@@ -1,13 +1,12 @@
 /** Run Scheduler — scheduled runs / auto-continue loops / cron from chat. */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { writeFileAtomic } from "./atomic_write.js";
+import { dataDir } from "./profile.js";
 
-const DATA_DIR = process.env.POCKETDESK_DATA || ".pocketdesk";
-const STORE = path.resolve(os.homedir(), DATA_DIR, "schedules.json");
+const STORE = path.join(dataDir(), "schedules.json");
 
 const MAX_RUNS = 200;
 const MIN_INTERVAL_MS = 5_000;
@@ -74,6 +73,14 @@ function sweep() {
       Promise.resolve()
         .then(() => fireFn?.({ job: j }))
         .catch(() => {})
+        .then((result) => {
+          if (result === false) {
+            if (isFinal) j.done = false;
+            j.runCount = Math.max(0, (j.runCount ?? 1) - 1);
+            j.nextRunAt =
+              Date.now() + Math.min(5000, Math.max(MIN_INTERVAL_MS, Number(j.intervalMs) || MIN_INTERVAL_MS));
+          }
+        })
         .finally(() => {
           j.running = false;
           if (j.done) jobs = jobs.filter((x) => x.id !== j.id);

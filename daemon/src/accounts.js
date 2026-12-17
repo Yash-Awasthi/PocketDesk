@@ -205,7 +205,15 @@ const idFor = (agent, snap) => {
     : `h:${crypto.createHash("sha256").update(JSON.stringify(snap)).digest("hex").slice(0, 16)}`;
 };
 const vaultFile = (agent) => path.join(vaultDir(), `${agent}.json`);
-const loadVault = (agent) => readJson(vaultFile(agent)) ?? {};
+function loadVault(agent) {
+  try {
+    const raw = fs.readFileSync(vaultFile(agent), "utf8");
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch (e) {
+    return e.code === "ENOENT" ? {} : null;
+  }
+}
 function saveVault(agent, v) {
   fs.mkdirSync(vaultDir(), { recursive: true, mode: 0o700 });
   writeFileAtomic(vaultFile(agent), JSON.stringify(v, null, 2), { mode: 0o600 });
@@ -218,6 +226,7 @@ export async function list(agent) {
   const signedIn = snap.some((v) => v != null);
   const current = signedIn ? idFor(agent, snap) : null;
   const vault = loadVault(agent);
+  if (!vault) return { ok: false, error: "the saved account file is unreadable on this PC" };
   return {
     ok: true,
     agent,
@@ -240,6 +249,7 @@ export async function save(agent, label) {
   if (!snap.some((v) => v != null)) return { ok: false, error: "nobody is signed in to save" };
   const email = AGENTS[agent].email(snap);
   const vault = loadVault(agent);
+  if (!vault) return { ok: false, error: "the saved account file is unreadable on this PC" };
   const id = idFor(agent, snap);
   vault[id] = { label: String(label || email || "Account").slice(0, 60), email, snap, savedAt: Date.now() };
   saveVault(agent, vault);
@@ -249,13 +259,15 @@ export async function save(agent, label) {
 /** Restores a saved login. */
 export async function switchTo(agent, id, isRunning = () => false) {
   if (!supported(agent)) return { ok: false, error: `no account switching for ${agent}` };
-  const target = loadVault(agent)[id];
+  const vault = loadVault(agent);
+  if (!vault) return { ok: false, error: "the saved account file is unreadable on this PC" };
+  const target = vault[id];
   if (!target) return { ok: false, error: "that account is not saved on this PC" };
   const app = AGENTS[agent].app;
   if (app && isRunning(app))
     return { ok: false, error: `close ${app.replace(/\.exe$/, "")} on the PC first` };
   const snap = await snapshot(agent);
-  if (snap.some((v) => v != null) && !loadVault(agent)[idFor(agent, snap)])
+  if (snap.some((v) => v != null) && !vault[idFor(agent, snap)])
     await save(agent, AGENTS[agent].email(snap) || "Previous");
   const sources = AGENTS[agent].sources();
   for (let i = 0; i < sources.length; i++) await writeSource(sources[i], target.snap[i] ?? null);
@@ -265,6 +277,7 @@ export async function switchTo(agent, id, isRunning = () => false) {
 export function forget(agent, id) {
   if (!supported(agent)) return { ok: false, error: `no account switching for ${agent}` };
   const vault = loadVault(agent);
+  if (!vault) return { ok: false, error: "the saved account file is unreadable on this PC" };
   if (!vault[id]) return { ok: false, error: "that account is not saved on this PC" };
   delete vault[id];
   saveVault(agent, vault);

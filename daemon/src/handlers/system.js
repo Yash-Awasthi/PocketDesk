@@ -14,6 +14,7 @@ import * as totp from "../totp.js";
 import fs from "node:fs";
 import path from "node:path";
 import { RECORDINGS, pruneRecordings, replayCast } from "../recorder.js";
+import * as logbook from "../logbook.js";
 
 export default function systemHandlers(ctx) {
   const { send, plugins, streamParser, tls, desktop } = ctx;
@@ -48,6 +49,7 @@ export default function systemHandlers(ctx) {
       }
     },
     async propose(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced) return send(ws, { type: "error", message: "view only" });
       const p = proposals.create({
         type: msg.proposalType || "command_execute",
         summary: msg.summary || "Unnamed action",
@@ -58,15 +60,17 @@ export default function systemHandlers(ctx) {
       plugins.callHook("onProposal", ws, p);
     },
     async approve(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced) return send(ws, { type: "error", message: "view only" });
       const p = proposals.approve(msg.id);
       if (p) {
-        if (msg.all === true && p.detail?.hook === true) toolApproval.trust(p.detail.agentSession);
+        if (msg.all === true && toolApproval.isHookProposal(p.id)) toolApproval.trust(p.detail.agentSession);
         plugins.callHook("onProposalApproved", ws, p);
       } else {
         send(ws, { type: "error", message: `proposal ${msg.id} not found or already decided` });
       }
     },
     async reject(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced) return send(ws, { type: "error", message: "view only" });
       const p = proposals.reject(msg.id);
       if (p) {
         plugins.callHook("onProposalRejected", ws, p);
@@ -211,7 +215,15 @@ export default function systemHandlers(ctx) {
     },
     // ── Support bundle: logs, status and versions, with every known secret stripped ──────────
     async diagnostic_bundle(ws) {
-      const logs = logTail();
+      const day = new Date();
+      const prev = new Date(Date.now() - 86400_000);
+      const logDir = logbook.logDir();
+      const todayName = path.basename(logbook.dailyFile(logDir, day));
+      const prevName = path.basename(logbook.dailyFile(logDir, prev));
+      const logs = [
+        ...logTail(),
+        ...logTail(logDir, [todayName, `${todayName}.1`, prevName, `${prevName}.1`]),
+      ];
       send(ws, {
         type: "diagnostic_bundle",
         ...bundle({

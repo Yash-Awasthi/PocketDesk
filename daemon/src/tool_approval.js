@@ -13,6 +13,7 @@ const key = crypto.randomBytes(24).toString("hex");
 const WAIT_MS = 280_000;
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "approve-hook.js");
 const trusted = new Map();
+const hookProposals = new Set();
 const TRUST_MS = 24 * 3600_000;
 let url = null;
 let settingsFile = null;
@@ -53,6 +54,11 @@ export function trust(agentSession) {
   if (agentSession) trusted.set(String(agentSession), Date.now() + TRUST_MS);
 }
 
+/** True only for proposals created by this module's real hook request path. */
+export function isHookProposal(id) {
+  return hookProposals.has(String(id));
+}
+
 function describe(tool, input) {
   const i = input || {};
   if (tool === "Bash") return { type: "command_execute", summary: String(i.command || "").slice(0, 300) };
@@ -82,8 +88,13 @@ export async function request({ owner, agentSession, tool, input, cwd }) {
     },
     sessionId: owner || "unknown",
   });
-  const { status } = await proposals.waitForDecision(p.id, WAIT_MS);
-  if (status === "approved") return { decision: "allow" };
-  if (status === "rejected") return { decision: "deny", message: "Denied from the PocketDesk phone app" };
-  return { decision: "none" };
+  hookProposals.add(p.id);
+  try {
+    const { status } = await proposals.waitForDecision(p.id, WAIT_MS);
+    if (status === "approved") return { decision: "allow" };
+    if (status === "rejected") return { decision: "deny", message: "Denied from the PocketDesk phone app" };
+    return { decision: "none" };
+  } finally {
+    hookProposals.delete(p.id);
+  }
 }

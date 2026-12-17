@@ -11,6 +11,7 @@ import { Hotkeys } from "../hotkeys.js";
 import { bridge } from "./phone_adb.js";
 import * as timeline from "../timeline.js";
 import { ours, toast } from "../toast.js";
+import { refusalFor } from "../policy.js";
 
 const FILE = path.join(configDir, "phone.json");
 const DEFAULTS = {
@@ -195,8 +196,14 @@ export default function phoneSyncHandlers(ctx) {
         clipSupported: !!desktop && process.platform !== "linux",
       });
     },
-    async phone_sync_set(_ws, msg) {
-      if (typeof msg.clipSync === "boolean") cfg.clipSync = msg.clipSync;
+    async phone_sync_set(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced)
+        return send(ws, { type: "error", message: "phone_sync_set: view only" });
+      if (typeof msg.clipSync === "boolean") {
+        const refused = refusalFor("phone_clip");
+        if (refused) return send(ws, { type: "error", message: `phone_sync_set: ${refused}` });
+        cfg.clipSync = msg.clipSync;
+      }
       if (typeof msg.pcNotifs === "boolean") cfg.pcNotifs = msg.pcNotifs;
       if (typeof msg.phoneToasts === "boolean") cfg.phoneToasts = msg.phoneToasts;
       if (typeof msg.otpCopy === "boolean") cfg.otpCopy = msg.otpCopy;
@@ -216,7 +223,7 @@ export default function phoneSyncHandlers(ctx) {
     },
     /** The phone app's own clipboard change (it can read it only while open on the phone). */
     async phone_clip(ws, msg) {
-      if (!ws._android) return;
+      if (!ws._android || ws._viewOnly || ws._viewOnlyForced) return;
       // A picture sent on purpose (a photo or scan from the phone) lands even with sync off.
       if (typeof msg.png === "string" && (cfg.clipSync || msg.paste)) {
         const r = await desktop?.clipboardSet({ png: msg.png.slice(0, 24 << 20) });
@@ -239,7 +246,7 @@ export default function phoneSyncHandlers(ctx) {
     },
     /** Files the phone uploaded with "Copy to PC": on this PC's clipboard now, and pasted by Ctrl+Alt+V. */
     async phone_copied(ws, msg) {
-      if (!ws._android || !Array.isArray(msg.files)) return;
+      if (!ws._android || ws._viewOnly || ws._viewOnlyForced || !Array.isArray(msg.files)) return;
       const files = [];
       for (const f of msg.files.slice(0, 100)) {
         try {

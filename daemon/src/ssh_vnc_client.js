@@ -29,9 +29,10 @@ function readBytes(socket, n, timeoutMs = 10000) {
       chunks.push(buf);
       got += buf.length;
       if (got < n) return;
+      socket.pause();
       cleanup();
       const all = Buffer.concat(chunks);
-      // Anything past `n` belongs to the next read: hand it back to the stream.
+      // Anything past `n` belongs to the next read: pause, hand it back, and resume on the next read.
       if (all.length > n) socket.unshift(all.subarray(n));
       resolve(all.subarray(0, n));
     };
@@ -50,6 +51,7 @@ function readBytes(socket, n, timeoutMs = 10000) {
     socket.on("data", onData);
     socket.on("error", onError);
     socket.on("close", onClose);
+    socket.resume();
   });
 }
 
@@ -64,8 +66,10 @@ function vncDesResponse(password, challenge) {
     key[i] = r;
   }
   const out = Buffer.alloc(16);
+  // 3DES with K1=K2=K3 is single DES, and stays available under OpenSSL 3 where des-ecb does not.
+  const triple = Buffer.concat([key, key, key]);
   for (let off = 0; off < 16; off += 8) {
-    const c = crypto.createCipheriv("des-ecb", key, null);
+    const c = crypto.createCipheriv("des-ede3", triple, null);
     c.setAutoPadding(false);
     Buffer.concat([c.update(challenge.subarray(off, off + 8)), c.final()]).copy(out, off);
   }

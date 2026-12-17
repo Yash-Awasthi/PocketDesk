@@ -15,6 +15,8 @@ export default function displayHandlers(ctx) {
 
   return {
     async display_extend(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced)
+        return send(ws, { type: "display_extend", ok: false, error: "view only" });
       if (process.platform !== "win32")
         return send(ws, {
           type: "display_extend",
@@ -44,6 +46,8 @@ export default function displayHandlers(ctx) {
       }
     },
     async display_extend_off(ws) {
+      if (ws._viewOnly || ws._viewOnlyForced)
+        return send(ws, { type: "display_extend_off", ok: false, error: "view only" });
       if (process.platform !== "win32") return;
       const code = await run(["-Off"]);
       send(ws, { type: "display_extend_off", ok: code === 0 });

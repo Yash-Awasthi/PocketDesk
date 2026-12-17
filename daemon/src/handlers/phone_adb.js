@@ -147,6 +147,12 @@ function packet(kind, id, flags, pts, data) {
 
 export default function phoneAdbHandlers(ctx) {
   const { send, clients = () => [] } = ctx;
+  const controlAllowed = () => ctx.access?.controlAllowed !== false;
+  const canControl = (ws) => controlAllowed() && !ws?._viewOnly && !ws?._viewOnlyForced;
+  const blocked = (ws, op) => {
+    err(ws, op, new Error(!controlAllowed() ? "control is paused on the PC" : "view only"));
+    return false;
+  };
   const viewers = () => [...clients()].filter((w) => w._authed && !w._android && w.readyState === 1);
   const phoneClip = (text) => {
     for (const w of viewers()) send(w, { type: "adb_clipboard", text });
@@ -314,10 +320,11 @@ export default function phoneAdbHandlers(ctx) {
       reuse.session?.simple(TYPE.RESET_VIDEO);
       return;
     }
+    const rmControl = canControl(ws);
     const codec = ["h264", "h265", "av1"].includes(m.codec) ? m.codec : "h264";
     const base = {
       video: kind !== "sound",
-      control: kind !== "sound",
+      control: kind !== "sound" && rmControl,
       maxFps: Math.max(1, Math.min(120, Number(m.fps) || 60)),
       videoBitRate: Math.max(1, Math.min(40, Number(m.mbps) || 8)) * 1e6,
       videoCodec: codec,
@@ -332,7 +339,7 @@ export default function phoneAdbHandlers(ctx) {
           return n > 0 ? Math.max(240, Math.min(3840, n)) : 0;
         })(),
         stayAwake: true,
-        clipboardAutosync: true,
+        clipboardAutosync: rmControl,
       };
     else if (kind === "sound") opts = { video: false, control: false, audio: true };
     // The phone's microphone (Android 11+): heard here, and recorded from the window.
@@ -393,9 +400,12 @@ export default function phoneAdbHandlers(ctx) {
   }
 
   async function start(v, serial, opts) {
-    const s = new Session(await adb(), serial, opts);
-    v.session = s;
+    const a = await adb();
     const ws = v.owner;
+    const openSocket = ws.readyState === undefined || ws.readyState === 1;
+    if (st.views.get(v.id) !== v || !openSocket) return;
+    const s = new Session(a, serial, opts);
+    v.session = s;
     s.on("size", (size) => {
       v.size = size;
       if (!v.feed) send(ws, { type: "adb_view", ...viewInfo(v) });
@@ -582,7 +592,14 @@ export default function phoneAdbHandlers(ctx) {
     const size = v.size;
     if (!size) return;
     const at = () => {
-      if (Number.isFinite(Number(m.fx)) && Number.isFinite(Number(m.fy)))
+      if (
+        m.fx != null &&
+        m.fx !== "" &&
+        m.fy != null &&
+        m.fy !== "" &&
+        Number.isFinite(Number(m.fx)) &&
+        Number.isFinite(Number(m.fy))
+      )
         v.at = {
           x: Math.max(0, Math.min(1, m.fx)) * size.width,
           y: Math.max(0, Math.min(1, m.fy)) * size.height,
@@ -817,6 +834,7 @@ export default function phoneAdbHandlers(ctx) {
       if (v) close(v);
     },
     async adb_input(ws, msg) {
+      if (!canControl(ws)) return blocked(ws, "input");
       const v = viewOf(ws, msg.id);
       if (v) input(v, msg);
     },
@@ -839,11 +857,14 @@ export default function phoneAdbHandlers(ctx) {
     },
     /** The PC's keyboard on the phone without a window: keys and text into whatever is in front. */
     async adb_type(ws, msg) {
+      if (!canControl(ws)) return blocked(ws, "type");
       try {
+        hookSocket(ws);
         const s = await control();
+        if (ws.readyState !== undefined && ws.readyState !== 1) return;
+        if (!canControl(ws)) return blocked(ws, "type");
         if (typeof msg.text === "string" && msg.text) s.text(msg.text.slice(0, 300));
         if (typeof msg.code === "string") {
-          hookSocket(ws);
           ws._adbKeys ||= new KeyState();
           const e = ws._adbKeys.event(msg.code, !!msg.down);
           if (e) s.key(msg.down ? ACTION.DOWN : ACTION.UP, e.keycode, e.meta, msg.repeat ? 1 : 0);
@@ -854,9 +875,12 @@ export default function phoneAdbHandlers(ctx) {
     },
     /** This PC's game controllers on the phone; [pad] is the browser's gamepad index. */
     async adb_gamepad(ws, msg) {
+      if (!canControl(ws)) return blocked(ws, "gamepad");
       try {
-        const s = await control();
         hookSocket(ws);
+        const s = await control();
+        if (ws.readyState !== undefined && ws.readyState !== 1) return;
+        if (!canControl(ws)) return blocked(ws, "gamepad");
         const pad = Math.max(0, Math.min(3, Number(msg.pad) | 0));
         const id = 3 + pad;
         ws._adbPads ||= new Map();
@@ -1055,6 +1079,8 @@ export default function phoneAdbHandlers(ctx) {
     async adb_fs(ws, msg) {
       const reply = (o) => send(ws, { type: "phone_fs_result", rid: msg.rid, ...o });
       try {
+        if (!["list", "read"].includes(msg.op) && !canControl(ws))
+          throw new Error(!controlAllowed() ? "control is paused on the PC" : "view only");
         const a = await adb(),
           serial = needSerial();
         const root = "/sdcard";
@@ -1191,6 +1217,7 @@ export default function phoneAdbHandlers(ctx) {
       }
     },
     async adb_clipboard_set(ws, msg) {
+      if (!canControl(ws)) return blocked(ws, "clipboard");
       try {
         (await control()).setClipboard(String(msg.text ?? "").slice(0, 200_000), !!msg.paste);
       } catch (e) {
@@ -1198,6 +1225,7 @@ export default function phoneAdbHandlers(ctx) {
       }
     },
     async adb_clipboard_get(ws) {
+      if (!canControl(ws)) return blocked(ws, "clipboard");
       try {
         (await control()).getClipboard();
       } catch (e) {
@@ -1216,6 +1244,13 @@ export default function phoneAdbHandlers(ctx) {
     },
     /** A file from the PC into the phone's Downloads, in chunks; the last one pushes it. */
     async adb_push(ws, msg) {
+      if (!canControl(ws))
+        return send(ws, {
+          type: "adb_push",
+          rid: msg.rid,
+          ok: false,
+          error: !controlAllowed() ? "control is paused on the PC" : "view only",
+        });
       try {
         const name = path.basename(String(msg.name || "")).replace(/[\\/:*?"<>|]/g, "_");
         if (!name || name === "." || name === "..") throw new Error("name required");
@@ -1249,6 +1284,7 @@ export default function phoneAdbHandlers(ctx) {
     },
     /** Quick settings the shell user may change: Wi-Fi, Bluetooth, data, brightness, stay-awake, a URL. */
     async adb_action(ws, msg) {
+      if (!canControl(ws)) return blocked(ws, "action");
       const cmds = {
         wifi_on: "svc wifi enable",
         wifi_off: "svc wifi disable",

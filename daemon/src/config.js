@@ -109,7 +109,7 @@ export function loadConfig() {
     );
     console.warn("[pocketdesk] set one from the pairing page (the lock icon) or POST /access/password.");
   }
-  if ((!persisted || generatedToken) && !fromEnv("RH_PORT") && !fromEnv("RH_TOKEN")) saveConfig(cfg);
+  if ((!persisted || generatedToken) && !envDriven) saveConfig(cfg);
   return cfg;
 }
 

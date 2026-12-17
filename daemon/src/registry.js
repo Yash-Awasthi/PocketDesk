@@ -9,9 +9,9 @@ const IS_WIN = process.platform === "win32";
 const cmdWrap = (cmd) => (IS_WIN ? ["cmd.exe", ["/c", cmd]] : ["/bin/sh", ["-c", cmd]]);
 
 export const builtinDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "manifests");
-const userDir =
+export const userDir =
   process.env.RH_MANIFESTS ||
-  path.join(process.env.USERPROFILE || process.env.HOME, ".pocketdesk", "manifests");
+  path.join(process.env.RH_HOME || path.join(os.homedir(), ".pocketdesk"), "manifests");
 
 export const registry = new Map();
 

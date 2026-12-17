@@ -89,7 +89,14 @@ export function withSources(handlers, ctx) {
     const open = computers.linkOf(ws, m[1], true);
     const l = open?.ws.readyState === 1 ? open : await computers.link(ws, m[1], { raw: true });
     ws._src = { kind: "pc", link: l, source };
-    l.ws.send(JSON.stringify({ ...msg, source: m[2] || undefined }));
+    l.ws.send(
+      JSON.stringify({
+        ...msg,
+        source: m[2] || undefined,
+        viewOnly: ws._viewOnly,
+        viewOnlyForced: ws._viewOnlyForced || undefined,
+      }),
+    );
   }
 
   const routed = (type) => async (ws, msg) => {
@@ -109,10 +116,19 @@ export function withSources(handlers, ctx) {
     }
     // Paused control on this PC, or a view-only device, keeps every source it reaches view-only too.
     if (
-      /^(desktop_mouse|desktop_key|desktop_type|desktop_nav|clipboard_set)$/.test(type) &&
+      /^(desktop_mouse|desktop_key|desktop_type|desktop_nav|clipboard_set|clipboard_get)$/.test(type) &&
       (!access.controlAllowed || ws._viewOnly || ws._viewOnlyForced)
     ) {
-      return send(ws, { type: "desktop_input_ok", ok: false, error: "view only" });
+      return send(ws, {
+        type:
+          type === "clipboard_set"
+            ? "clipboard_set_ok"
+            : type === "clipboard_get"
+              ? "clipboard"
+              : "desktop_input_ok",
+        ok: false,
+        error: "view only",
+      });
     }
     if (s.kind === "pc") {
       if (s.link.ws.readyState === 1) s.link.ws.send(JSON.stringify(msg));

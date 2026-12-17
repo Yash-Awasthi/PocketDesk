@@ -131,7 +131,8 @@ ${n.text || ""}`
 
 export default function phoneHandlers(ctx) {
   const { send, broadcast, clients = () => [] } = ctx;
-  const canControl = () => ctx.access?.controlAllowed !== false;
+  const controlAllowed = () => ctx.access?.controlAllowed !== false;
+  const canControl = (ws) => controlAllowed() && !ws?._viewOnly && !ws?._viewOnlyForced;
   desktopRef = ctx.desktop;
   /** The phone answering storage requests: the sharing one, else the latest connected phone. */
   const storagePhone = () =>
@@ -153,8 +154,7 @@ export default function phoneHandlers(ctx) {
     broadcast({ type: "swap", direction: "phone" });
   }
   function relay(ws, msg) {
-    if (!canControl() || ws._viewOnly || ws._viewOnlyForced)
-      return send(ws, { type: "error", message: `${msg.type}: view only` });
+    if (!canControl(ws)) return send(ws, { type: "error", message: `${msg.type}: view only` });
     if (!share.phone) return send(ws, { type: "error", message: `${msg.type}: the phone is not shared` });
     if (!share.watchers.has(ws))
       return send(ws, { type: "error", message: `${msg.type}: not watching the phone` });
@@ -250,8 +250,12 @@ export default function phoneHandlers(ctx) {
         return send(ws, { type: "phone_fs_result", rid: msg.rid, error: "the phone is not connected" });
       if (!FS_OPS.has(msg.op))
         return send(ws, { type: "phone_fs_result", rid: msg.rid, error: `unknown op: ${msg.op}` });
-      if (!canControl() && !["list", "read"].includes(msg.op))
-        return send(ws, { type: "phone_fs_result", rid: msg.rid, error: "control is paused on the PC" });
+      if (!canControl(ws) && !["list", "read"].includes(msg.op))
+        return send(ws, {
+          type: "phone_fs_result",
+          rid: msg.rid,
+          error: !controlAllowed() ? "control is paused on the PC" : "view only",
+        });
       const id = nextAsk++;
       asked.set(id, { ws, rid: msg.rid, phone });
       setTimeout(() => asked.delete(id), 120_000).unref?.();
@@ -282,6 +286,24 @@ export default function phoneHandlers(ctx) {
       if (phone === ws) return;
       if (!/^[a-z]{2,12}$/.test(String(msg.svc)) || !/^[a-z_]{2,20}$/.test(String(msg.op)))
         return send(ws, { type: "phone_res", rid: msg.rid, ok: false, error: "bad request" });
+      const mutating =
+        msg.svc === "toggles" ||
+        msg.svc === "find" ||
+        msg.svc === "capture" ||
+        msg.svc === "link" ||
+        (msg.svc === "hub" && msg.op === "grant") ||
+        (msg.svc === "sms" && msg.op === "send") ||
+        (msg.svc === "calls" && ["dial", "call", "answer", "hangup", "decline"].includes(msg.op)) ||
+        (msg.svc === "notif" && !["list", "get"].includes(msg.op)) ||
+        (msg.svc === "media" && !["status", "list"].includes(msg.op)) ||
+        (msg.svc === "clip" && !["get", "read"].includes(msg.op));
+      if (mutating && !canControl(ws))
+        return send(ws, {
+          type: "phone_res",
+          rid: msg.rid,
+          ok: false,
+          error: !controlAllowed() ? "control is paused on the PC" : "view only",
+        });
       const id = nextAsk++;
       asked.set(id, { ws, rid: msg.rid, phone });
       setTimeout(() => asked.delete(id), 120_000).unref?.();

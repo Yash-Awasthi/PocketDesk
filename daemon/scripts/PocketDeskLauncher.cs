@@ -295,10 +295,29 @@ namespace PocketDeskLauncher
                 var json = File.ReadAllText(Path.Combine(DataDir, "config.json"));
                 port = ExtractString(json, "port") ?? port;
                 token = ExtractString(json, "token") ?? token;
-                tls = json.Contains("\"enabled\": true") || json.Contains("\"enabled\":true");
+                tls = ExtractTlsEnabled(json);
                 CertFile = (ExtractString(json, "cert") ?? Path.Combine(DataDir, "tls", "cert.pem")).Replace("\\\\", "\\");
             }
             catch { }
+        }
+
+        // Only the tls object's enabled flag counts; iroh also has an "enabled" key.
+        static bool ExtractTlsEnabled(string json)
+        {
+            int i = json.IndexOf("\"tls\"");
+            if (i < 0) return false;
+            int brace = json.IndexOf('{', i);
+            if (brace < 0) return false;
+            int depth = 0;
+            int end = brace;
+            for (; end < json.Length; end++)
+            {
+                if (json[end] == '{') depth++;
+                else if (json[end] == '}' && --depth == 0) break;
+            }
+            if (end >= json.Length) return false;
+            var block = json.Substring(brace, end - brace + 1);
+            return block.Contains("\"enabled\": true") || block.Contains("\"enabled\":true");
         }
 
         // Minimal reader so the launcher needs no JSON library: handles "key": "value" and "key": 1234.

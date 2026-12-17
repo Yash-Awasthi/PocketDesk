@@ -3,10 +3,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import WebSocket from "ws";
 
-export const REPO = path.dirname(new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")); // PocketDesk root (git repo)
+export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."); // PocketDesk root (git repo)
 
 const failures = [];
 

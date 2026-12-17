@@ -41,7 +41,9 @@ export function expand(text, cwd) {
   const matches = [...input.matchAll(MENTION_RE)].slice(0, MAX_MENTIONS);
   if (!matches.length) return { text: input, mentions: [] };
 
-  const roots = [real(os.homedir()), real(os.tmpdir()), real(base)];
+  const allowed = [real(os.homedir()), real(os.tmpdir()), real(process.cwd())];
+  const baseR = real(base);
+  const roots = allowed.some((root) => within(baseR, root)) ? [...allowed, baseR] : allowed;
   let total = 0;
   const mentions = [];
   let out = "";

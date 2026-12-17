@@ -52,6 +52,8 @@ export default function pcPadHandlers(ctx) {
     },
     /** One controller's whole state, sent whenever it changes; off unplugs it. */
     async pc_gamepad(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced)
+        return send(ws, { type: "pc_gamepad_status", ok: false, error: "view only" });
       const pad = int(msg.pad, 0, 3);
       const owner = owners.get(pad);
       // A pad belongs to the phone that plugged it in, until it unplugs.

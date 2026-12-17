@@ -173,18 +173,29 @@ export default function remoteHandlers(ctx) {
         // One encoder serves everyone, so only codecs every current viewer decodes are on the table.
         video.setCodecs(sharedCodecs());
         // follow: mirror whichever monitor holds the foreground window (game on a second screen).
+        const activeViewer = () =>
+          videoWatchers.has(ws) && (ws.readyState === undefined || ws.readyState === 1);
         if (msg.follow) {
           if (!desktop.monitorList) await desktop.monitors();
+          if (!activeViewer()) return;
           const fm = await desktop.foregroundMonitor();
+          if (!activeViewer()) return;
           if (fm) video.monitor = fm;
-        } else if (msg.monitor != null) video.monitor = await monitorAt(Number(msg.monitor) || 0);
-        else if (!video.monitor) {
+        } else if (msg.monitor != null) {
+          video.monitor = await monitorAt(Number(msg.monitor) || 0);
+          if (!activeViewer()) return;
+        } else if (!video.monitor) {
           // Nobody picked a screen: show the desktop as it is, both screens of an extended setup whole.
           const list = desktop.monitorList || (await desktop.monitors()).monitors || [];
+          if (!activeViewer()) return;
           video.monitor = list.find((m) => m.all) || null;
         }
         applyCap();
         const encoder = video.running ? await video.restart() : await video.start();
+        if (!activeViewer()) {
+          if (!videoWatchers.size) video.stop();
+          return;
+        }
         if (encoder) {
           // A chosen screen starts with the pointer in its middle, so it is never left on a screen out of view.
           if (mayControl(ws) && video.monitor) {
@@ -535,6 +546,12 @@ export default function remoteHandlers(ctx) {
       send(ws, { type: "clipboard_set_ok", ...r });
     },
     async desktop_quality(ws, msg) {
+      if (!canControl(ws))
+        return send(ws, {
+          type: "desktop_quality_ok",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "desktop_quality_ok", ...desktop.setQuality(Number(msg.quality) || 60) });
     },
     async desktop_status(ws, _msg) {
@@ -543,9 +560,21 @@ export default function remoteHandlers(ctx) {
     // Capture a window that hides itself from screen capture: a mode runs that rung,
     // no mode lists the rungs, and the check runs the control/gate/reverse argument.
     async desktop_capture(ws, msg) {
+      if (!canControl(ws))
+        return send(ws, {
+          type: "desktop_capture",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, await handleCaptureMode(desktop, { ...msg, type: "desktop_capture" }));
     },
     async desktop_capture_check(ws, msg) {
+      if (!canControl(ws))
+        return send(ws, {
+          type: "desktop_capture_check",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, await handleCaptureMode(desktop, { ...msg, type: "desktop_capture_check" }));
     },
     // clippy: keystroke recorder that captures Ctrl+C (foreground window + system clipboard) into
@@ -594,6 +623,12 @@ export default function remoteHandlers(ctx) {
     },
     /** Latest Ctrl+C capture, on demand. */
     async clippy_latest(ws, _msg) {
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clippy_latest",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "clippy_latest", ...(await clippy.latest()) });
     },
     /** Push the most recent clippy capture onto the PC's system clipboard,

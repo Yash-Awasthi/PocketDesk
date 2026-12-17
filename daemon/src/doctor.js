@@ -1,20 +1,18 @@
 /** Doctor — self-diagnosis of the daemon and its environment. */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
 import { wakeArmedAdapters } from "./wake.js";
-import { forPlatform } from "./registry.js";
+import { builtinDir, forPlatform, userDir } from "./registry.js";
+import { dataDir } from "./profile.js";
 
 /** How to ask a tool its version: through cmd.exe on Windows, where npm installs .cmd shims; directly elsewhere. */
 export function versionProbe(m, platform = process.platform) {
   const { bin } = forPlatform(m, platform);
   return platform === "win32" ? ["cmd.exe", ["/c", bin, "--version"]] : [bin, ["--version"]];
 }
-
-const DATA_DIR = process.env.POCKETDESK_DATA || ".pocketdesk";
 
 function tryExec(bin, args, timeoutMs = 4000) {
   try {
@@ -46,13 +44,13 @@ export async function diagnose({ tls, manifests } = {}) {
   });
 
   // Data dir writable
-  const dataDir = path.resolve(os.homedir(), DATA_DIR);
+  const dataDirPath = dataDir();
   try {
-    fs.mkdirSync(dataDir, { recursive: true });
-    const probe = path.join(dataDir, ".doctor-probe");
+    fs.mkdirSync(dataDirPath, { recursive: true });
+    const probe = path.join(dataDirPath, ".doctor-probe");
     fs.writeFileSync(probe, "ok");
     fs.unlinkSync(probe);
-    checks.push({ name: "data_dir", ok: true, detail: dataDir });
+    checks.push({ name: "data_dir", ok: true, detail: dataDirPath });
   } catch (e) {
     checks.push({
       name: "data_dir",
@@ -91,7 +89,7 @@ export async function diagnose({ tls, manifests } = {}) {
   // Manifests / agents on PATH
   let manifestList = [];
   try {
-    const dirs = [manifests, process.env.RH_MANIFESTS].filter(Boolean);
+    const dirs = [...new Set([manifests, process.env.RH_MANIFESTS, builtinDir, userDir].filter(Boolean))];
     for (const dir of dirs) {
       if (!fs.existsSync(dir)) continue;
       for (const f of fs.readdirSync(dir)) {

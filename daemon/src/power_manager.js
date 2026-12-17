@@ -104,7 +104,10 @@ class LinuxAssertion {
         this.logger.warn(`[power] Failed to inhibit Linux idle: ${e.message}`);
       });
       child.on("exit", () => {
-        if (this.child === child) this.child = null;
+        if (this.child === child) {
+          this.child = null;
+          this.inhibited = false;
+        }
       });
       child.unref();
       this.inhibited = true;
@@ -155,11 +158,14 @@ class WindowsAssertion {
         { stdio: "ignore", windowsHide: true },
       );
       this.child = child;
-      this.child.on("error", (e) => {
-        this.child = null;
+      child.on("error", (e) => {
+        if (this.child === child) this.child = null;
         this.logger.warn(`[power] Failed to start keep-awake helper: ${e.message}`);
       });
-      this.child.unref();
+      child.on("exit", () => {
+        if (this.child === child) this.child = null;
+      });
+      child.unref();
       this.logger.debug(`[power] Windows keep-awake helper started: ${reason}`);
     } catch (e) {
       this.logger.warn(`[power] Failed to start keep-awake helper: ${e.message}`);

@@ -80,6 +80,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
     this.users = new Map();
     this.recordings = new Map();
     this.authFailures = new Map();
+    this.clients = new Set();
     this.server = null;
   }
 
@@ -235,7 +236,11 @@ export class AdvancedSSHServerManager extends EventEmitter {
     const listenPort = port ?? this.config.port;
     const listenHost = host ?? this.config.host;
 
-    this.server = new Server({ hostKeys: [hostKey()] }, (client, info) => this._onClient(client, info));
+    this.server = new Server({ hostKeys: [hostKey()] }, (client, info) => {
+      this.clients.add(client);
+      client.on("close", () => this.clients.delete(client));
+      this._onClient(client, info);
+    });
     await new Promise((resolve, reject) => {
       this.server.once("error", reject);
       this.server.listen(listenPort, listenHost, () => resolve());
@@ -252,8 +257,20 @@ export class AdvancedSSHServerManager extends EventEmitter {
 
   async stop() {
     if (!this.server) return { ok: false, reason: "not_running" };
-    for (const s of this.sessions.values()) if (s.client) s.client.end();
-    await new Promise((resolve) => this.server.close(() => resolve()));
+    for (const id of [...this.sessions.keys()]) this.endSession(id);
+    for (const c of this.clients) {
+      try {
+        c.end();
+        c.destroy?.();
+      } catch {}
+    }
+    this.clients.clear();
+    const closed = new Promise((resolve) => this.server.close(() => resolve()));
+    const timed = new Promise((resolve) => {
+      const t = setTimeout(resolve, 1500);
+      t.unref?.();
+    });
+    await Promise.race([closed, timed]);
     this.server = null;
     this.emit("server:stopped", { port: this.config.port });
     return { ok: true };

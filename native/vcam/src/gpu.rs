@@ -374,10 +374,15 @@ impl GpuPublisher {
                 // Reacquiring the slot also means its previous GPU work finished.
                 // Retaining the decoder sample prevents its surface being recycled.
                 shared.source = Some(sample.clone());
-                let context = device.GetImmediateContext()?;
-                context.CopySubresourceRegion(&shared.texture, 0, 0, 0, 0, texture, index, None);
-                context.Flush();
-                shared.mutex.ReleaseSync(1)?;
+                let work = (|| -> windows::core::Result<()> {
+                    let context = device.GetImmediateContext()?;
+                    context.CopySubresourceRegion(&shared.texture, 0, 0, 0, 0, texture, index, None);
+                    context.Flush();
+                    Ok(())
+                })();
+                let released = shared.mutex.ReleaseSync(1);
+                work?;
+                released?;
                 shared.initialized = true;
                 self.frame = self.frame.wrapping_add(1);
                 let descriptor = Descriptor {

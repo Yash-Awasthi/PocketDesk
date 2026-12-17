@@ -288,11 +288,19 @@ export default function kvmHandlers(ctx) {
   }
 
   let applyInFlight = null;
+  let applyDirty = false;
   function apply() {
-    if (!applyInFlight)
+    if (!applyInFlight) {
       applyInFlight = doApply().finally(() => {
         applyInFlight = null;
+        if (applyDirty) {
+          applyDirty = false;
+          apply();
+        }
       });
+    } else {
+      applyDirty = true;
+    }
     return applyInFlight;
   }
   async function doApply() {
@@ -301,10 +309,12 @@ export default function kvmHandlers(ctx) {
       if (st.away) toPc({ t: "leave" });
       st.away = false;
       clearInterval(st.ping);
-      try {
-        st.helper?.stdin.end();
-      } catch {}
+      const old = st.helper;
       st.helper = null;
+      try {
+        old?.stdin.end();
+        old?.kill?.();
+      } catch {}
       for (const l of st.links.values()) l.ws?.close();
       st.links.clear();
       return tell();
@@ -332,6 +342,7 @@ export default function kvmHandlers(ctx) {
         st.helper = p;
         let buf = "";
         p.stdout.on("data", (d) => {
+          if (st.helper !== p) return;
           buf += d;
           let i;
           while ((i = buf.indexOf("\n")) >= 0) {
@@ -343,6 +354,7 @@ export default function kvmHandlers(ctx) {
           }
         });
         p.stderr.on("data", (d) => {
+          if (st.helper !== p) return;
           st.error = String(d).trim();
         });
         p.on("exit", () => {
@@ -354,6 +366,7 @@ export default function kvmHandlers(ctx) {
           }
         });
         p.on("error", (e) => {
+          if (st.helper === p) st.helper = null;
           st.error = e.message;
         });
       }
@@ -423,7 +436,9 @@ export default function kvmHandlers(ctx) {
     async kvm_get(ws) {
       send(ws, state());
     },
-    async kvm_set(_ws, msg) {
+    async kvm_set(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced)
+        return send(ws, { type: "error", message: "kvm_set: view only" });
       if (typeof msg.on === "boolean") cfg.on = msg.on;
       if (Array.isArray(msg.links)) {
         // One PC per edge, and each PC once.
@@ -456,7 +471,13 @@ export default function kvmHandlers(ctx) {
         ws._viewOnlyForced ||
         (ws._platform && ws._platform !== "pc")
       ) {
-        if (msg.t === "enter") send(ws, { type: "kvm_refused", error: "control is paused on that PC" });
+        if (recv.owner === ws) {
+          release();
+          recv.owner = null;
+          send(ws, { type: "kvm_back", along: 0.5 });
+        } else if (msg.t === "enter") {
+          send(ws, { type: "kvm_refused", error: "control is paused on that PC" });
+        }
         return;
       }
       if (msg.t === "enter") {

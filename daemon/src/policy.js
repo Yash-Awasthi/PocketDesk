@@ -198,6 +198,13 @@ const REMOTE_CONTROL = new Set([
   "desktop_mouse",
   "desktop_key",
   "desktop_type",
+  "desktop_nav",
+  "desktop_frame",
+  "desktop_capture",
+  "desktop_capture_check",
+  "desktop_quality",
+  "display_extend",
+  "display_extend_off",
   "deck_key",
   "kvm_in",
   "pc_gamepad",
@@ -205,8 +212,16 @@ const REMOTE_CONTROL = new Set([
 const WEBCAM = new Set(["adb_webcam", "adb_webcam_register"]);
 const PHONE_CONTROL =
   /^adb_(input|type|open|close|gamepad|select|connect|pair|qr_start|qr_stop|disconnect|apps|cameras|fix|install_app|grant_app|fs|action|push|screenshot|setup)$/;
-const PHONE_EXTRA = new Set(["phone_input", "phone_fs", "phone_switch"]);
-const CLIPBOARD = new Set(["clipboard_get", "clipboard_set", "clippy_paste", "clippy_latest", "handoff"]);
+const PHONE_EXTRA = new Set(["phone_input", "phone_fs", "phone_switch", "phone_req"]);
+const CLIPBOARD = new Set([
+  "clipboard_get",
+  "clipboard_set",
+  "clippy_paste",
+  "clippy_latest",
+  "handoff",
+  "phone_clip",
+  "phone_copied",
+]);
 
 /** The policy keys that cover one message type; empty means it is not a remote sense. */
 export function policyKeysFor(type) {

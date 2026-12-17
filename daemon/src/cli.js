@@ -124,7 +124,18 @@ function powershell(script) {
 async function stop() {
   const ports = [...new Set([daemonPort, daemonPort + 10, port])];
   const was = await listening(daemonPort);
-  if (was) await call("POST", "/shutdown").catch(() => {});
+  if (!was) {
+    console.log("PocketDesk was not running; nothing is listening");
+    return;
+  }
+  const probe = await fetch(`http://127.0.0.1:${port}/status`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  if (!probe || typeof probe.total !== "number")
+    fail(`a process is listening on port ${daemonPort}, but it did not answer as PocketDesk`);
+  await call("POST", "/shutdown").catch(() => {});
   for (let i = 0; i < 60 && (await listening(daemonPort)); i++) await sleep(250);
 
   if (process.platform === "win32") {
@@ -155,11 +166,7 @@ async function stop() {
     fail(
       `PocketDesk came back on ${again.join(", ")} — the scheduled task 'PocketDesk' restarted it (schtasks /End /TN PocketDesk)`,
     );
-  console.log(
-    was
-      ? "stopped: daemon and helpers gone, nothing listening, nothing restarted"
-      : "PocketDesk was not running; nothing is listening",
-  );
+  console.log("stopped: daemon and helpers gone, nothing listening, nothing restarted");
 }
 
 const [cmd, id, ...rest] = process.argv.slice(2);

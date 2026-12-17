@@ -83,7 +83,7 @@ export async function resolveRepoPaths(cwd, paths) {
 }
 
 export async function gitStatus(cwd) {
-  const r = await git(cwd, ["status", "--porcelain=v1", "-b"]);
+  const r = await git(cwd, ["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-b"]);
   if (!r.ok) return r;
   const head = r.out.split("\n")[0] || "";
   const branchMatch = head.match(
@@ -105,7 +105,15 @@ export async function gitStatus(cwd) {
 }
 
 export async function gitDiff(cwd) {
-  const r = await git(cwd, ["--no-pager", "diff", "HEAD"]);
+  const r = await git(cwd, [
+    "-c",
+    "core.fsmonitor=false",
+    "--no-pager",
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "HEAD",
+  ]);
   return r;
 }
 

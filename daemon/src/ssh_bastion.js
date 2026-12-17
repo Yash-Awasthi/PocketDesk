@@ -318,8 +318,17 @@ export class SSHBastion extends EventEmitter {
   /** Dial the target and pipe one channel through it, counting bytes. */
   _proxy(session, host, stream, open) {
     const target = new Client();
+    const state = { closed: false };
     (session.targets ||= new Set()).add(target);
     session.client = target;
+    const endTarget = () => {
+      state.closed = true;
+      try {
+        target.end();
+      } catch {}
+    };
+    stream.on("close", endTarget);
+    stream.on("error", endTarget);
     target.on("close", () => session.targets?.delete(target));
     let privateKey;
     try {
@@ -335,27 +344,50 @@ export class SSHBastion extends EventEmitter {
       return;
     }
     target.on("ready", () => {
+      if (state.closed) return endTarget();
       open(target, (err, remote) => {
+        if (state.closed) {
+          try {
+            remote?.close?.();
+          } catch {}
+          return endTarget();
+        }
         if (err) {
-          stream.stderr.write(String(err.message));
-          stream.exit(255);
-          return stream.end();
+          try {
+            stream.stderr.write(String(err.message));
+            stream.exit(255);
+            stream.end();
+          } catch {}
+          endTarget();
+          return;
         }
         remote.on("data", (d) => {
+          if (state.closed) return;
           session.outputBytes += d.length;
-          stream.write(d);
+          try {
+            stream.write(d);
+          } catch {}
         });
-        remote.stderr?.on("data", (d) => stream.stderr.write(d));
+        remote.stderr?.on("data", (d) => {
+          if (state.closed) return;
+          try {
+            stream.stderr.write(d);
+          } catch {}
+        });
         stream.on("data", (d) => {
+          if (state.closed) return;
           session.inputBytes += d.length;
-          remote.write(d);
+          try {
+            remote.write(d);
+          } catch {}
         });
         remote.on("close", (code) => {
-          stream.exit(code ?? 0);
-          stream.end();
-          target.end();
+          try {
+            stream.exit(code ?? 0);
+            stream.end();
+          } catch {}
+          endTarget();
         });
-        stream.on("close", () => target.end());
       });
     });
     target.on("error", (err) => {

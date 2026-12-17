@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import { writeFileAtomic } from "./atomic_write.js";
+import { dataDir } from "./profile.js";
 
-const DATA_DIR = process.env.POCKETDESK_DATA || ".pocketdesk";
-const STORE_FILE = path.resolve(os.homedir(), DATA_DIR, "sessions.json");
+const STORE_FILE = path.join(dataDir(), "sessions.json");
 
 let store = { sessions: [], version: 1 };
 let loadFailed = false;

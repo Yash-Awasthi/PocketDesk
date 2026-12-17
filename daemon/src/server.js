@@ -103,7 +103,6 @@ const PAUSE_ALLOWED = new Set([
   "video_ack",
   "desktop_stop",
   "desktop_frame",
-  "desktop_quality",
   "desktop_status",
   "desktop_permissions",
   "desktop_mouse",
@@ -504,6 +503,7 @@ export function start(config, { onTokenRotated } = {}) {
     // What the phone actually arrived on: the iroh socket, the USB port, or the LAN listener.
     const transport = ws._irohId ? "iroh" : req.socket?._usb ? "usb" : "lan";
     ws._subs = new Set();
+    ws._remote = clientIp;
     ws._loopback = !req.socket?._usb && (clientIp === "127.0.0.1" || clientIp === "::1");
     ws._authed = false;
     ws._alive = true;
@@ -799,7 +799,16 @@ export function start(config, { onTokenRotated } = {}) {
         /* best effort */
       }
     }
-    broadcast({ type: "clippy_copy", window: win || "", text: text || "", typed: typed || "", at: at || "" });
+    if (access.controlAllowed)
+      for (const w of wss.clients)
+        if (w._authed && !w._viewOnly && !w._viewOnlyForced)
+          send(w, {
+            type: "clippy_copy",
+            window: win || "",
+            text: text || "",
+            typed: typed || "",
+            at: at || "",
+          });
   };
   // Broadcast clippy state (running / installed) to every connected viewer so the
   // browser toggle stays in sync with the daemon.
@@ -1224,8 +1233,12 @@ export function start(config, { onTokenRotated } = {}) {
   // ── Run scheduler (codeman/codex-bee/kagora: auto-continue loops) ────────
   scheduler.init(async ({ job }) => {
     const c = job.chatId === "newest" ? chat.get(chat.summary().at(-1)?.id) : chat.get(job.chatId);
-    if (c && String(job.text || "").trim()) chat.sendUserMessage(c, String(job.text));
-    else broadcast({ type: "schedule_fired", jobId: job.id, note: c ? null : "no live chat for job" });
+    if (c && String(job.text || "").trim()) {
+      if (chat.sendUserMessage(c, String(job.text))) return;
+      broadcast({ type: "schedule_fired", jobId: job.id, note: "chat is busy; will retry" });
+      return false;
+    }
+    broadcast({ type: "schedule_fired", jobId: job.id, note: "no live chat for job" });
   });
   // ── Approval auto-deny (cc-pocket: unattended agents never stall) ────────
   approvalGuard.onAutoDenyCallback(({ chatId }) => {

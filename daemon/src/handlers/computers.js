@@ -291,6 +291,8 @@ export default function computersHandlers(ctx) {
     },
     /** A message for the other PC's daemon, as its own page or phone would send it. */
     async pc_send(ws, msg) {
+      if (ws._viewOnly || ws._viewOnlyForced)
+        return send(ws, { type: "pc_error", id: msg.id, message: "view only" });
       const l = linksOf(ws).get(msg.id);
       if (!l || l.ws.readyState !== 1 || !msg.msg || typeof msg.msg !== "object" || msg.msg.type === "hello")
         return;

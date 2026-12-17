@@ -5,6 +5,7 @@ import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { writeFileAtomic } from "./atomic_write.js";
 import { docDescription } from "./agent_panel.js";
+import { dataDir } from "./profile.js";
 
 const PROFILE_DIR =
   process.env.FB_PROFILE_DIR ||
@@ -227,9 +228,7 @@ const STATE_FILE =
   process.env.FB_STATE_FILE || path.join(os.homedir(), ".config", "freebuff-desktop", "state.json");
 const AUTH_HOST = "https://www.codebuff.com";
 // Saved sessions for switching accounts; tokens never leave this file.
-const VAULT =
-  process.env.FB_VAULT ||
-  path.join(os.homedir(), process.env.POCKETDESK_DATA || ".pocketdesk", "freebuff-accounts.json");
+const VAULT = process.env.FB_VAULT || path.join(dataDir(), "freebuff-accounts.json");
 
 function readJson(file, fallback) {
   try {
@@ -297,7 +296,16 @@ function withAppClosed(edit) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     if (isRunning()) return { ok: false, error: "Freebuff did not close; quit it on the PC and retry" };
   }
-  const state = readJson(STATE_FILE, {});
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    if (!state || typeof state !== "object" || Array.isArray(state))
+      return { ok: false, error: "Freebuff state file is unreadable; quit Freebuff and check state.json" };
+  } catch (e) {
+    if (e.code !== "ENOENT")
+      return { ok: false, error: "Freebuff state file is unreadable; quit Freebuff and check state.json" };
+    state = {};
+  }
   state.authSessions = state.authSessions || {};
   edit(state.authSessions);
   writeJson(STATE_FILE, state);

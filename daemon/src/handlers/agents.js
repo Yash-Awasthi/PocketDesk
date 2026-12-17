@@ -116,7 +116,7 @@ export function startChat(
 }
 
 export default function agentsHandlers(ctx) {
-  const { send, broadcast, allSessions, plugins, power, activity } = ctx;
+  const { send, broadcast, allSessions, power, activity } = ctx;
   // Runs one of a manifest's fixed auth commands; nothing from the client reaches the command line.
   const runAuth = (m, args) =>
     new Promise((resolve) => {
@@ -199,7 +199,6 @@ export default function agentsHandlers(ctx) {
       if (cwd === null) return;
       const s = sessions.create({ harnessId: m.id, bin: m.bin, cwd, args: msg.args }, broadcast);
       sessionStore.upsert(s.id, { name: m.name, project: cwd || "", type: "terminal", status: "working" });
-      plugins.callHook("onSessionCreated", s);
       power.addStatus({ agentId: s.id, state: "running", receivedAt: Date.now() });
       broadcast({ type: "sessions", items: allSessions() });
       send(ws, { type: "created", ...s });

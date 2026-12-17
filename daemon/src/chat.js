@@ -14,13 +14,13 @@ import { listCommands as pocketdeskCommands } from "./slash-commands.js";
 import * as agentPanel from "./agent_panel.js";
 import { list as registryList } from "./registry.js";
 import { streamVersionStatus } from "./stream_versions.js";
+import { dataDir } from "./profile.js";
 
 // Chat lifecycle events (state transitions) — consumed by the activity monitor.
 export const chatEvents = new EventEmitter();
 chatEvents.setMaxListeners(50);
 
-const DATA_DIR = process.env.POCKETDESK_DATA || ".pocketdesk";
-const HISTORY_DIR = path.resolve(os.homedir(), DATA_DIR, "chat-history");
+const HISTORY_DIR = path.join(dataDir(), "chat-history");
 
 function ensureHistoryDir() {
   if (!fs.existsSync(HISTORY_DIR)) fs.mkdirSync(HISTORY_DIR, { recursive: true });
@@ -41,7 +41,7 @@ function saveHistory(c) {
   } catch {}
 }
 
-const ATTACH_DIR = path.resolve(os.homedir(), DATA_DIR, "attachments");
+const ATTACH_DIR = path.join(dataDir(), "attachments");
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGES = 4;
 const IMAGE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
@@ -218,7 +218,8 @@ let agentInfo = null;
 function infoFor(harnessId) {
   agentInfo ??= (() => {
     try {
-      return JSON.parse(fs.readFileSync(INFO_FILE, "utf8"));
+      const parsed = JSON.parse(fs.readFileSync(INFO_FILE, "utf8"));
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch {
       return {};
     }
@@ -379,6 +380,7 @@ function runTurn(c, prompt, once = {}) {
       ? spawn("cmd.exe", ["/c", c.bin, ...argv], opts)
       : spawn(c.bin, argv, opts);
   c.proc = proc;
+  proc.stdin.on("error", () => {});
 
   try {
     if (!c.promptArg) proc.stdin.write(prompt + "\n");
