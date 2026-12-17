@@ -468,8 +468,7 @@ export default function kvmHandlers(ctx) {
       if (
         !access.controlAllowed ||
         ws._viewOnly ||
-        ws._viewOnlyForced ||
-        (ws._platform && ws._platform !== "pc")
+        ws._viewOnlyForced
       ) {
         if (recv.owner === ws) {
           release();

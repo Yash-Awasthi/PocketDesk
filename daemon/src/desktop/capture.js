@@ -3135,7 +3135,6 @@ export class DesktopController extends InputController {
         return;
       }
       const r = await this.helperCapture.cmd({ op: "holes" }, 3000);
-      if (!this.redMode) return;
       if (!r?.ok) return;
       const holes = Array.isArray(r.holes) ? r.holes : [];
       const named = holes.find((h) => h.title) || holes[0] || null;
@@ -3143,7 +3142,6 @@ export class DesktopController extends InputController {
       // Find the app's main window by name: its affinity is cleared by the gate, so it leaves the
       // hole list, and a protected child must never pull the cover away from where the canary is.
       const f = await this.helperCapture.cmd({ op: "find", process: "rank" }, 3000).catch(() => null);
-      if (!this.redMode) return;
       const found = Number(f?.window?.hwnd) || 0;
       const target = coverChoice(found, holes, this.coverHwnd);
       if (target && target !== this.coverHwnd) this.coverHwnd = target;
@@ -3161,7 +3159,6 @@ export class DesktopController extends InputController {
       const mg = monitorGateCommand(true, f?.window);
       if (mg && (mg.pid !== this.monitorPid || found !== this.monitorHwnd)) {
         const patched = await this.helperCapture.cmd(mg, 4000).catch(() => null);
-        if (!this.redMode) return;
         if (patched?.ok) {
           this.monitorPid = mg.pid;
           this.monitorHwnd = found;
@@ -3169,9 +3166,7 @@ export class DesktopController extends InputController {
       }
       // The cover is the cheap part: put it up before the gates, which can take seconds.
       await this._cover();
-      if (!this.redMode) return;
       for (const gate of gateCommands(true, holes)) {
-        if (!this.redMode) return;
         const res = await this.helperCapture.cmd(gate, 5000).catch(() => null);
         if (!res?.ok) {
           const hole = holes.find((h) => Number(h.hwnd) === gate.hwnd) || holes[0] || null;
