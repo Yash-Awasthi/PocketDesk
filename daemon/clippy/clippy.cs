@@ -40,15 +40,20 @@ class Clippy
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr h);
     [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
     [DllImport("user32.dll")] static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("kernel32.dll")] static extern uint WTSGetActiveConsoleSessionId();
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WTSQuerySessionInformation(IntPtr hServer, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr p);
 
     static readonly StringBuilder buf = new StringBuilder();
     static readonly object bufLock = new object();
+    static readonly object capLock = new object();
     static readonly HookProc proc = Hook;   // keep delegate alive
     static IntPtr hook;
     static string DIR;
     static string CAP_FILE, HIST_FILE;
     // A held-down Ctrl+C repeats WM_KEYDOWN; one press is one capture.
     static int lastCapture;
+    static bool QUIET;
     static string ExePath { get { return Assembly.GetExecutingAssembly().Location; } }
 
     static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -128,8 +133,18 @@ class Clippy
         return "";
     }
 
-    // Ctrl+C: the foreground window, the system clipboard and the typed buffer since the last capture.
-    static void SaveCopy()
+    static void WriteCapture(string win, string clip, string typed, string at)
+    {
+        string entry = "{\"at\":" + Json(at) + ",\"window\":" + Json(win) + ",\"text\":" + Json(clip) + ",\"typed\":" + Json(typed) + "}";
+        lock (capLock)
+        {
+            WriteAtomic(CAP_FILE, entry + "\n");
+            AppendLine(HIST_FILE, entry);
+        }
+    }
+
+    // Ctrl+C: capture the window and typed buffer first, then read the clipboard once the app has handled the copy.
+    static void SaveCopy(bool delayed)
     {
         try
         {
@@ -143,13 +158,25 @@ class Clippy
                 typed = buf.ToString();
                 if (typed.Length > 0) buf.Clear();
             }
-            string clip = Clip();
             string win = WindowTitle();
             string at = DateTime.Now.ToString("o");
-            string entry = "{\"at\":" + Json(at) + ",\"window\":" + Json(win) + ",\"text\":" + Json(clip) + ",\"typed\":" + Json(typed) + "}";
-
-            WriteAtomic(CAP_FILE, entry + "\n");
-            AppendLine(HIST_FILE, entry);
+            if (!delayed)
+            {
+                WriteCapture(win, Clip(), typed, at);
+                return;
+            }
+            var t = new Thread(delegate()
+            {
+                try
+                {
+                    Thread.Sleep(180);
+                    WriteCapture(win, Clip(), typed, at);
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
         }
         catch { /* the clipboard/history is best effort */ }
     }
@@ -187,7 +214,7 @@ class Clippy
 
             if (ctrl && shift && vk == 'Q') { UnhookWindowsHookEx(hook); Environment.Exit(0); }
             if (ctrl && shift && vk == 'X') { lock (bufLock) buf.Clear(); return CallNextHookEx(hook, code, w, l); }
-            if (ctrl && !alt && vk == 'C') { SaveCopy(); return CallNextHookEx(hook, code, w, l); }
+            if (ctrl && !alt && vk == 'C') { SaveCopy(true); return CallNextHookEx(hook, code, w, l); }
             // Ctrl+Alt is AltGr on most layouts, so it types. Every other Ctrl combo is a shortcut
             // (no paste is recorded, so Ctrl+V only ever passes through).
             if (ctrl && !alt) return CallNextHookEx(hook, code, w, l);
@@ -272,14 +299,53 @@ class Clippy
     static bool Elevate(string verbArg)
     {
         if (IsAdmin()) return false;
+        if (QUIET && verbArg.IndexOf("--quiet", StringComparison.OrdinalIgnoreCase) < 0) verbArg += " --quiet";
         try { Process.Start(new ProcessStartInfo(ExePath, verbArg) { UseShellExecute = true, Verb = "runas" }); } catch { }
         return true;
     }
 
-    static void Install()
+    static string QueryWts(int sessionId, int infoClass)
     {
-        if (Elevate("--install --dir \"" + DIR + "\"")) return;
-        string me = WindowsIdentity.GetCurrent().Name;
+        IntPtr buf;
+        int bytes;
+        if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out buf, out bytes)) return "";
+        try { return Marshal.PtrToStringUni(buf) ?? ""; }
+        finally { WTSFreeMemory(buf); }
+    }
+
+    // A SYSTEM daemon has no desktop session; the recorder has to run as the user logged in on the console.
+    static string InteractiveUser()
+    {
+        try
+        {
+            var id = WindowsIdentity.GetCurrent();
+            if (id != null && !id.IsSystem &&
+                !id.User.IsWellKnown(WellKnownSidType.LocalServiceSid) &&
+                !id.User.IsWellKnown(WellKnownSidType.NetworkServiceSid))
+                return id.Name;
+        }
+        catch { }
+        try
+        {
+            uint sid = WTSGetActiveConsoleSessionId();
+            if (sid != 0xFFFFFFFF)
+            {
+                string user = QueryWts((int)sid, 5);
+                if (user.Length > 0)
+                {
+                    string domain = QueryWts((int)sid, 7);
+                    return (domain.Length > 0 ? domain + "\\" : "") + user;
+                }
+            }
+        }
+        catch { }
+        return WindowsIdentity.GetCurrent().Name;
+    }
+
+    static int Install()
+    {
+        if (Elevate("--install --dir \"" + DIR + "\"")) return 0;
+        string me = InteractiveUser();
         string xml =
 "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" +
 "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n" +
@@ -301,16 +367,20 @@ class Clippy
         File.WriteAllText(tmp, xml, Encoding.Unicode);
         int rc = Schtasks("/Create /TN " + TASK + " /XML \"" + tmp + "\" /F", false);
         try { File.Delete(tmp); } catch { }
-        MessageBox.Show(rc == 0 ? "Clippy installed. Start it from PocketDesk or: clippy --start"
-                                : "Install failed (code " + rc + ").", "clippy");
+        if (!QUIET)
+            MessageBox.Show(rc == 0 ? "Clippy installed. Start it from PocketDesk or: clippy --start"
+                                    : "Install failed (code " + rc + ").", "clippy");
+        return rc == 0 ? 0 : 1;
     }
 
-    static void Uninstall()
+    static int Uninstall()
     {
-        if (Elevate("--uninstall")) return;
+        if (Elevate("--uninstall")) return 0;
         Schtasks("/End /TN " + TASK, false);
         int rc = Schtasks("/Delete /TN " + TASK + " /F", false);
-        MessageBox.Show(rc == 0 ? "Clippy uninstalled." : "Uninstall failed (code " + rc + ").", "clippy");
+        if (!QUIET)
+            MessageBox.Show(rc == 0 ? "Clippy uninstalled." : "Uninstall failed (code " + rc + ").", "clippy");
+        return rc == 0 ? 0 : 1;
     }
 
     static void OpenFile(string file)
@@ -331,30 +401,33 @@ class Clippy
     }
 
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
         DIR = ResolveDir();
         var rest = new System.Collections.Generic.List<string>();
         for (int i = 0; i < args.Length; i++)
         {
             string a = args[i].TrimStart('-', '/').ToLowerInvariant();
+            if (a == "quiet" || a == "q") { QUIET = true; continue; }
             if ((a == "dir" || a == "out") && i + 1 < args.Length) { DIR = args[++i]; continue; }
             rest.Add(args[i]);
         }
         CAP_FILE = Path.Combine(DIR, CAPTURE);
         HIST_FILE = Path.Combine(DIR, HISTORY);
+        try { if (!Directory.Exists(DIR)) Directory.CreateDirectory(DIR); } catch { }
         string cmd = rest.Count > 0 ? rest[0].TrimStart('-', '/').ToLowerInvariant() : "";
         switch (cmd)
         {
-            case "install": Install(); break;
-            case "uninstall": Uninstall(); break;
-            case "start": Schtasks("/Run /TN " + TASK, false); break;
-            case "stop": Schtasks("/End /TN " + TASK, false); break;
-            case "capture": SaveCopy(); break;
+            case "install": return Install();
+            case "uninstall": return Uninstall();
+            case "start": return Schtasks("/Run /TN " + TASK, false);
+            case "stop": return Schtasks("/End /TN " + TASK, false);
+            case "capture": SaveCopy(false); break;
             case "open": OpenFile(CAP_FILE); break;
             case "history": OpenFile(HIST_FILE); break;
             case "clear": Clear(); break;
             default: Run(); break;
         }
+        return 0;
     }
 }

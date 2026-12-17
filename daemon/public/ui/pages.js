@@ -225,7 +225,12 @@ PD.on("clippy_setdir_ok", (m) => {
   else PD.toast(m.error || "Could not set path", true);
   drawClippy();
 });
-PD.on("clippy_copy", (m) => { PD.clippy.last = { window: m.window, text: m.text, typed: m.typed, at: m.at }; drawClippy(); });
+PD.on("clippy_copy", (m) => {
+  const cap = { window: m.window || "", text: m.text || "", typed: m.typed || "", at: m.at || "" };
+  PD.clippy.last = cap;
+  if (cap.at && !PD.clippy.history.some((e) => e.at === cap.at)) PD.clippy.history.push(cap);
+  drawClippy();
+});
 PD.on("clippy_latest", (m) => { if (m.ok) { PD.clippy.last = { window: m.window, text: m.text, typed: m.typed, at: m.at }; drawClippy(); } });
 // The controls used to fail silently; say what happened.
 PD.on("clippy_start_ok", (m) => { PD.toast(m.ok ? "Clippy started" : m.error || "Could not start clippy", !m.ok); PD.send({ type: "clippy_status" }); });
