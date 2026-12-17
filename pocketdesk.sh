@@ -4,17 +4,24 @@
 #   bash pocketdesk.sh [--uninstall] [--purge]
 # Just dispatches to install.sh / uninstall.sh — see those for what each does.
 set -euo pipefail
-INSTALL_DIR="${POCKETDESK_DIR:-$HOME/.pocketdesk}"
+RH_HOME="${RH_HOME:-$HOME/.pocketdesk}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 RAW="https://raw.githubusercontent.com/Yash-Awasthi/PocketDesk/master"
 UNINSTALL=false
 PASSTHROUGH=()
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --uninstall) UNINSTALL=true ;;
-    *) PASSTHROUGH+=("$arg") ;;
+    --dir)
+      if [ $# -lt 2 ] || [ -z "${2:-}" ]; then echo "✗  --dir needs a directory path" >&2; exit 1; fi
+      case "$2" in --*) echo "✗  --dir needs a directory path" >&2; exit 1 ;; esac
+      RH_HOME="$2"; PASSTHROUGH+=("$1" "$2"); shift ;;
+    *) PASSTHROUGH+=("$1") ;;
   esac
+  shift
 done
+export RH_HOME
+INSTALL_DIR="$RH_HOME"
 
 fetch_script() {
   # Local checkout has it next to this file; piped from curl, fetch it alongside.

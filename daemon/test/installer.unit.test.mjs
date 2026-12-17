@@ -241,6 +241,30 @@ check(
 );
 check(
   "the program never clones into the config dir",
-  /APP_DIR="\$INSTALL_DIR\/app"/.test(sh) && !sh.includes("heads/main"),
+  /APP_DIR="\$RH_HOME\/app"/.test(sh) && !sh.includes("heads/main"),
 );
+
+// One home variable across the Unix installer, service templates, CLI wrapper and uninstaller.
+const unixCli = fs.readFileSync(path.join(scripts, "unix", "pocketdesk"), "utf8");
+const unixUninstall = fs.readFileSync(path.join(REPO, "uninstall.sh"), "utf8");
+const unixSwitch = fs.readFileSync(path.join(REPO, "pocketdesk.sh"), "utf8");
+const linuxService = fs.readFileSync(path.join(scripts, "linux", "pocketdesk.service"), "utf8");
+const macPlist = fs.readFileSync(path.join(scripts, "mac", "com.pocketdesk.daemon.plist"), "utf8");
+check(
+  "Unix scripts use RH_HOME as the one home variable",
+  [sh, unixCli, unixUninstall, unixSwitch].every(
+    (s) => s.includes("RH_HOME") && !/POCKETDESK_(DIR|HOME|DAEMON_DIR)/.test(s),
+  ),
+);
+check(
+  "install.sh rejects --dir without a value with a clear error",
+  /--dir\)[\s\S]{0,220}--dir needs a directory path/.test(sh),
+);
+check(
+  "the Unix service and LaunchAgent pass RH_HOME",
+  sh.includes("s#__RH_HOME__#$RH_HOME#") &&
+    linuxService.includes("RH_HOME=__RH_HOME__") &&
+    macPlist.includes("<key>RH_HOME</key><string>__RH_HOME__</string>"),
+);
+check("the Unix CLI wrapper exports RH_HOME to the daemon", unixCli.includes("export RH_HOME"));
 finish();

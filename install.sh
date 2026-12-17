@@ -16,21 +16,28 @@ step()  { echo -e "\n${CYAN}${BOLD}▸ $*${NC}"; }
 
 # ── Config ───────────────────────────────────────────────────────────────────
 REPO_URL="https://github.com/Yash-Awasthi/PocketDesk.git"
-INSTALL_DIR="${POCKETDESK_DIR:-$HOME/.pocketdesk}"
-DAEMON_DIR="$INSTALL_DIR/daemon"
+RH_HOME="${RH_HOME:-$HOME/.pocketdesk}"
 DEV_MODE=false
 
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --dev) DEV_MODE=true ;;
-    --dir) shift; INSTALL_DIR="$1"; DAEMON_DIR="$INSTALL_DIR/daemon" ;;
+    --dir)
+      if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+        fail "--dir needs a directory path (for example: bash install.sh --dir /opt/pocketdesk)"
+      fi
+      case "$2" in --*) fail "--dir needs a directory path (for example: bash install.sh --dir /opt/pocketdesk)" ;; esac
+      RH_HOME="$2"; shift ;;
     --help|-h)
       echo "Usage: bash install.sh [--dev] [--dir /path]"
       echo "  --dev    Install dev dependencies and run tests"
-      echo "  --dir    Custom install directory (default: ~/.pocketdesk)"
+      echo "  --dir    Custom install directory (default: \$HOME/.pocketdesk or \$RH_HOME)"
       exit 0 ;;
   esac
+  shift
 done
+export RH_HOME
+DAEMON_DIR="$RH_HOME/daemon"
 
 # ── Banner ───────────────────────────────────────────────────────────────────
 echo ""
@@ -90,9 +97,9 @@ if command -v ffmpeg &>/dev/null; then ok "ffmpeg $(ffmpeg -version 2>/dev/null 
 # ── Step 2: Clone or update repo ─────────────────────────────────────────────
 step "Setting up PocketDesk"
 
-# The program lives in $INSTALL_DIR/app so it never collides with the config and keys the daemon
-# keeps in $INSTALL_DIR. Older installs cloned straight into $INSTALL_DIR and keep that layout.
-if [ -d "$INSTALL_DIR/.git" ]; then APP_DIR="$INSTALL_DIR"; else APP_DIR="$INSTALL_DIR/app"; fi
+# The program lives in $RH_HOME/app so it never collides with the config and keys the daemon
+# keeps in $RH_HOME. Older installs cloned straight into $RH_HOME and keep that layout.
+if [ -d "$RH_HOME/.git" ]; then APP_DIR="$RH_HOME"; else APP_DIR="$RH_HOME/app"; fi
 DAEMON_DIR="$APP_DIR/daemon"
 
 if [ -d "$APP_DIR/.git" ]; then
@@ -100,11 +107,11 @@ if [ -d "$APP_DIR/.git" ]; then
   git -C "$APP_DIR" pull --ff-only --quiet || warn "Update failed — keeping the installed version"
 elif command -v git &>/dev/null; then
   info "Cloning to $APP_DIR..."
-  mkdir -p "$INSTALL_DIR"
+  mkdir -p "$RH_HOME"
   git clone --depth 1 "$REPO_URL" "$APP_DIR" || fail "git clone failed"
 else
   info "Downloading to $APP_DIR..."
-  mkdir -p "$APP_DIR"
+  mkdir -p "$RH_HOME"
   curl -fsSL "https://github.com/Yash-Awasthi/PocketDesk/archive/refs/heads/master.tar.gz" \
     | tar xz --strip-components=1 -C "$APP_DIR" || fail "download failed"
 fi
@@ -133,11 +140,11 @@ fi
 # ── Step 5: Autostart + control CLI (hidden daemon, like the Windows build) ───
 step "Setting up background start and controls"
 
-CONFIG="$INSTALL_DIR/config.json"
+CONFIG="$RH_HOME/config.json"
 PORT=$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('$CONFIG','utf8')).port||8765)}catch(e){console.log(8765)}" 2>/dev/null || echo 8765)
 # Service managers start with a bare PATH; the daemon needs this shell's to find agent CLIs and ffmpeg.
 SVC_PATH="$PATH"
-BIN_DIR="$INSTALL_DIR/bin"
+BIN_DIR="$RH_HOME/bin"
 mkdir -p "$BIN_DIR"
 
 # The control CLI is the stop mechanism where there is no Task Manager.
@@ -156,7 +163,8 @@ case "$(uname -s)" in
     if [ -f "$OLD_TRAY" ]; then launchctl unload "$OLD_TRAY" 2>/dev/null || true; rm -f "$OLD_TRAY" "$BIN_DIR/PocketDeskTray"; fi
     AGENT="$AGENTS/com.pocketdesk.daemon.plist"
     sed -e "s#__NODE__#$(command -v node)#" -e "s#__DAEMON__#$DAEMON_DIR#" -e "s#__PATH__#$SVC_PATH#" \
-        -e "s#__LOG__#$INSTALL_DIR/daemon.log#" "$DAEMON_DIR/scripts/mac/com.pocketdesk.daemon.plist" > "$AGENT"
+        -e "s#__RH_HOME__#$RH_HOME#" -e "s#__LOG__#$RH_HOME/daemon.log#" \
+        "$DAEMON_DIR/scripts/mac/com.pocketdesk.daemon.plist" > "$AGENT"
     launchctl unload "$AGENT" 2>/dev/null || true
     launchctl load "$AGENT" && ok "Daemon runs now and at login (LaunchAgent)" || "$BIN_DIR/pocketdesk" start || true
     # The Start Menu shortcut's counterpart: Spotlight or Launchpad "PocketDesk" opens the settings page.
@@ -168,6 +176,7 @@ case "$(uname -s)" in
   Linux)
     UNIT_DIR="$HOME/.config/systemd/user"; mkdir -p "$UNIT_DIR"
     sed -e "s#__NODE__#$(command -v node)#" -e "s#__DAEMON__#$DAEMON_DIR#" -e "s#__PATH__#$SVC_PATH#" \
+      -e "s#__RH_HOME__#$RH_HOME#" \
       "$DAEMON_DIR/scripts/linux/pocketdesk.service" > "$UNIT_DIR/pocketdesk.service"
     if command -v systemctl &>/dev/null && systemctl --user daemon-reload 2>/dev/null; then
       systemctl --user enable pocketdesk 2>/dev/null || true
