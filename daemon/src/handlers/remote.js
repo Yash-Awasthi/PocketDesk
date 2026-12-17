@@ -325,7 +325,7 @@ export default function remoteHandlers(ctx) {
     async desktop_stop(ws, _msg) {
       release(ws);
       ws._audio = false;
-      if (audioListeners.delete(ws)) syncAudio();
+      if (!ws._pcAudio && audioListeners.delete(ws)) syncAudio();
       if (videoWatchers.delete(ws)) applyCap();
       if (!videoWatchers.size) video.stop();
       desktopWatchers.delete(ws);
@@ -399,6 +399,7 @@ export default function remoteHandlers(ctx) {
         });
       if (msg.on) {
         audioListeners.add(ws);
+        ws._pcAudio = true;
         if (!ws._audioHooked) {
           ws._audioHooked = true;
           ws.once?.("close", () => {
@@ -406,7 +407,10 @@ export default function remoteHandlers(ctx) {
             syncAudio();
           });
         }
-      } else audioListeners.delete(ws);
+      } else {
+        ws._pcAudio = false;
+        audioListeners.delete(ws);
+      }
       syncAudio();
       send(ws, { type: "pc_audio", ok: true, on: audioListeners.has(ws) });
     },

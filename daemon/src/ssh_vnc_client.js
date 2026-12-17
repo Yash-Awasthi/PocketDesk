@@ -6,11 +6,13 @@ import net from "node:net";
 import path from "node:path";
 import ssh2 from "ssh2";
 import { configDir } from "./config.js";
+import { writeFileAtomic } from "./atomic_write.js";
 import { generateKeyPair } from "./advanced_ssh_server.js";
 
 const { Client, utils } = ssh2;
 
 const KEY_DIR = path.join(configDir, "sshkeys");
+const HOST_KEYS_FILE = path.join(KEY_DIR, "host-keys.json");
 
 /** RFB: read exactly `n` bytes from a socket, or reject on close/timeout. */
 function readBytes(socket, n, timeoutMs = 10000) {
@@ -97,6 +99,23 @@ export class MultiProtocolClient extends EventEmitter {
     } catch {
       /* no key directory yet */
     }
+    try {
+      const saved = JSON.parse(fs.readFileSync(HOST_KEYS_FILE, "utf8"));
+      for (const [id, value] of Object.entries(saved || {})) this.hostKeys.set(id, value);
+    } catch {
+      /* no saved host keys yet */
+    }
+  }
+
+  _saveHostKeys() {
+    try {
+      fs.mkdirSync(KEY_DIR, { recursive: true, mode: 0o700 });
+      writeFileAtomic(HOST_KEYS_FILE, JSON.stringify(Object.fromEntries(this.hostKeys), null, 2), {
+        mode: 0o600,
+      });
+    } catch {
+      /* persistence is best-effort; TOFU remains in memory */
+    }
   }
 
   // ─── Connection Profile Management ─────────────────────────────────
@@ -125,7 +144,28 @@ export class MultiProtocolClient extends EventEmitter {
   updateProfile(id, updates) {
     const profile = this.connections.get(id);
     if (!profile) throw new Error(`Profile ${id} not found`);
-    Object.assign(profile, updates);
+    const allowed = [
+      "name",
+      "host",
+      "port",
+      "username",
+      "protocols",
+      "authMethod",
+      "keyId",
+      "color",
+      "tags",
+      "notes",
+    ];
+    for (const key of allowed) {
+      if (!updates || !Object.prototype.hasOwnProperty.call(updates, key)) continue;
+      const value = updates[key];
+      if (key === "port") profile.port = Number(value) || 22;
+      else if (key === "protocols" && Array.isArray(value))
+        profile.protocols = value.filter((x) => typeof x === "string");
+      else if (key === "tags" && Array.isArray(value))
+        profile.tags = value.filter((x) => typeof x === "string");
+      else if (key !== "protocols" && key !== "tags") profile[key] = value;
+    }
     return profile;
   }
 
@@ -166,24 +206,34 @@ export class MultiProtocolClient extends EventEmitter {
     let verdict = { status: "accepted", isNew: false };
 
     await new Promise((resolve, reject) => {
-      client.once("ready", resolve);
-      client.once("error", reject);
-      client.connect({
-        host: profile.host,
-        port: profile.port,
-        readyTimeout: Number(options.timeoutMs) || 15000,
-        ...this._auth(profile, options),
-        hostVerifier: (key) => {
-          const fp = crypto.createHash("sha256").update(key).digest("base64").replace(/=+$/, "");
-          verdict = this.verifyHostKey(
-            profile.host,
-            profile.port,
-            `SHA256:${fp}`,
-            utils.parseKey(key)?.type || "unknown",
-          );
-          return verdict.status === "accepted";
-        },
-      });
+      const onError = (err) => reject(err);
+      const onReady = () => {
+        client.removeListener("error", onError);
+        resolve();
+      };
+      client.once("ready", onReady);
+      client.once("error", onError);
+      try {
+        client.connect({
+          host: profile.host,
+          port: profile.port,
+          readyTimeout: Number(options.timeoutMs) || 15000,
+          ...this._auth(profile, options),
+          hostVerifier: (key) => {
+            const fp = crypto.createHash("sha256").update(key).digest("base64").replace(/=+$/, "");
+            verdict = this.verifyHostKey(
+              profile.host,
+              profile.port,
+              `SHA256:${fp}`,
+              utils.parseKey(key)?.type || "unknown",
+            );
+            return verdict.status === "accepted";
+          },
+        });
+      } catch (err) {
+        client.removeListener("error", onError);
+        reject(err);
+      }
     }).catch((err) => {
       client.end();
       throw new Error(verdict.status === "changed" ? "host key changed — connection refused" : err.message);
@@ -203,10 +253,19 @@ export class MultiProtocolClient extends EventEmitter {
       channels: new Map(),
     };
     this.sshSessions.set(session.id, session);
+    client.on("error", () => {});
     client.on("close", () => {
       session.status = "disconnected";
-      this.sshSessions.delete(session.id);
-      this.emit("ssh:disconnected", { sessionId: session.id });
+      const had = this.sshSessions.delete(session.id);
+      for (const [sid, s] of this.sftpSessions) {
+        if (s.sshSessionId !== session.id) continue;
+        this.sftpSessions.delete(sid);
+        try {
+          s.sftp.end();
+        } catch {}
+        this.emit("sftp:disconnected", { id: sid });
+      }
+      if (had) this.emit("ssh:disconnected", { sessionId: session.id });
     });
     this.emit("ssh:connected", { profileId, sessionId: session.id, hostKey: verdict });
     return session;
@@ -215,8 +274,8 @@ export class MultiProtocolClient extends EventEmitter {
   async disconnectSSH(sessionId) {
     const session = this.sshSessions.get(sessionId);
     if (!session) return { ok: false };
-    session.client.end();
     this.sshSessions.delete(sessionId);
+    session.client.end();
     this.emit("ssh:disconnected", { sessionId });
     return { ok: true };
   }
@@ -294,11 +353,19 @@ export class MultiProtocolClient extends EventEmitter {
     const socket = net.createConnection({ host: profile.host, port });
     try {
       await new Promise((resolve, reject) => {
-        socket.once("connect", resolve);
-        socket.once("error", reject);
-        socket.setTimeout(Number(options.timeoutMs) || 15000, () => reject(new Error("timeout")));
+        const onError = (err) => reject(err);
+        const onTimeout = () => reject(new Error("timeout"));
+        const onConnect = () => {
+          socket.removeListener("error", onError);
+          socket.setTimeout(0);
+          resolve();
+        };
+        socket.once("connect", onConnect);
+        socket.once("error", onError);
+        socket.setTimeout(Number(options.timeoutMs) || 15000, onTimeout);
       });
       socket.setTimeout(0);
+      socket.on("error", () => {});
 
       const version = (await readBytes(socket, 12)).toString("ascii");
       if (!/^RFB \d{3}\.\d{3}\n$/.test(version)) throw new Error("not an RFB server");
@@ -340,8 +407,7 @@ export class MultiProtocolClient extends EventEmitter {
       };
       this.vncSessions.set(session.id, session);
       socket.on("close", () => {
-        this.vncSessions.delete(session.id);
-        this.emit("vnc:disconnected", { id: session.id });
+        if (this.vncSessions.delete(session.id)) this.emit("vnc:disconnected", { id: session.id });
       });
       this.emit("vnc:connected", { ...session, socket: undefined });
       return session;
@@ -354,8 +420,8 @@ export class MultiProtocolClient extends EventEmitter {
   async disconnectVNC(sessionId) {
     const session = this.vncSessions.get(sessionId);
     if (!session) return { ok: false };
-    session.socket.destroy();
     this.vncSessions.delete(sessionId);
+    session.socket.destroy();
     this.emit("vnc:disconnected", { id: sessionId });
     return { ok: true };
   }
@@ -364,23 +430,28 @@ export class MultiProtocolClient extends EventEmitter {
 
   async connectSFTP(profileId, options = {}) {
     const ssh = await this.connectSSH(profileId, options);
-    const sftp = await new Promise((resolve, reject) =>
-      ssh.client.sftp((err, s) => (err ? reject(err) : resolve(s))),
-    );
-    const cwd = await new Promise((resolve) => sftp.realpath(".", (err, p) => resolve(err ? "/" : p)));
-    const session = {
-      id: crypto.randomUUID(),
-      profileId,
-      sshSessionId: ssh.id,
-      protocol: "sftp",
-      status: "connected",
-      connectedAt: Date.now(),
-      currentDir: cwd,
-      sftp,
-    };
-    this.sftpSessions.set(session.id, session);
-    this.emit("sftp:connected", { ...session, sftp: undefined });
-    return session;
+    try {
+      const sftp = await new Promise((resolve, reject) =>
+        ssh.client.sftp((err, s) => (err ? reject(err) : resolve(s))),
+      );
+      const cwd = await new Promise((resolve) => sftp.realpath(".", (err, p) => resolve(err ? "/" : p)));
+      const session = {
+        id: crypto.randomUUID(),
+        profileId,
+        sshSessionId: ssh.id,
+        protocol: "sftp",
+        status: "connected",
+        connectedAt: Date.now(),
+        currentDir: cwd,
+        sftp,
+      };
+      this.sftpSessions.set(session.id, session);
+      this.emit("sftp:connected", { ...session, sftp: undefined });
+      return session;
+    } catch (err) {
+      await this.disconnectSSH(ssh.id).catch(() => {});
+      throw err;
+    }
   }
 
   async disconnectSFTP(sessionId) {
@@ -446,6 +517,7 @@ export class MultiProtocolClient extends EventEmitter {
         firstSeen: Date.now(),
         verified: true,
       });
+      this._saveHostKeys();
       this.emit("hostkey:new", { host, port, fingerprint: keyFingerprint });
       return { status: "accepted", isNew: true };
     }
@@ -500,14 +572,19 @@ export class MultiProtocolClient extends EventEmitter {
 
   /** Import an OpenSSH public key (authorized_keys line); rejects junk. */
   importKey(publicKey, name = "") {
-    const parsed = utils.parseKey(publicKey);
+    const raw = String(publicKey ?? "");
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(raw)) throw new Error("private keys are not accepted here");
+    const parsed = utils.parseKey(raw);
     if (parsed instanceof Error) throw new Error(`not a valid public key: ${parsed.message}`);
+    if (typeof parsed.isPrivateKey === "function" && parsed.isPrivateKey())
+      throw new Error("private keys are not accepted here");
+    const formatted = `${parsed.type} ${parsed.getPublicSSH().toString("base64")}`;
     const id = crypto.randomUUID();
     const key = {
       id,
       name: name || `Key ${id.slice(0, 8)}`,
       type: parsed.type,
-      publicKey: String(publicKey).trim(),
+      publicKey: formatted,
       fingerprint: `SHA256:${crypto.createHash("sha256").update(parsed.getPublicSSH()).digest("base64").replace(/=+$/, "")}`,
       createdAt: Date.now(),
       imported: true,

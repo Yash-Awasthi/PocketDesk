@@ -336,8 +336,7 @@ async function main() {
         });
         stream.on("close", () => {
           clearTimeout(timer);
-          cl.end();
-          resolve(out);
+          resolve({ out, cl });
         });
       });
     });
@@ -347,10 +346,10 @@ async function main() {
     });
     cl.connect({ host: "127.0.0.1", port: bsrv.port, username: "alice2@target", privateKey: pair.private });
   });
-  check("command runs on the target through the bastion", /hi/.test(jumpOut));
+  check("command runs on the target through the bastion", /hi/.test(jumpOut.out));
 
-  // The counters move as the channel is torn down, so ask again instead of sampling once:
-  // a single read raced the close under a loaded machine (measured 2026-11-24).
+  // The counters move as the channel is torn down; keep the login open while reading them so
+  // the active-session view cannot lose the session to a client-close race under load.
   let proxied = null;
   for (let i = 0; i < 20 && !(proxied?.outputBytes > 0 && proxied?.commandCount === 1); i++) {
     c.send({ type: "bastion_sessions" });
@@ -360,6 +359,7 @@ async function main() {
       await new Promise((r) => setTimeout(r, 250));
   }
   check("proxied traffic is accounted", !!proxied && proxied.outputBytes > 0 && proxied.commandCount === 1);
+  jumpOut.cl.end();
 
   // Offers alice2's public key but signs with another key: only a verified signature stops it.
   const forged = ssh2.utils.parseKey(edPair().private);

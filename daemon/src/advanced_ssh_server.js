@@ -102,7 +102,7 @@ export class AdvancedSSHServerManager extends EventEmitter {
   authenticate(username, method, credential) {
     const user = this.users.get(username);
     if (!user) return false;
-    if (!user.passwordHash && !user.publicKey) return true;
+    if (!user.passwordHash && !user.publicKey) return false;
 
     if (method === "password" && user.passwordHash) {
       return verifyPassword(credential, user.passwordHash);
@@ -193,6 +193,12 @@ export class AdvancedSSHServerManager extends EventEmitter {
     if (!session) return false;
 
     session.isActive = false;
+    try {
+      session.client?.end();
+    } catch {}
+    try {
+      session.pty?.kill();
+    } catch {}
     this.emit("session:ended", session);
     return true;
   }
@@ -305,21 +311,39 @@ export class AdvancedSSHServerManager extends EventEmitter {
               ? ["cmd.exe", ["/d", "/s", "/c", command]]
               : ["/bin/sh", ["-c", command]];
           const proc = spawn(sh, shArgv, { cwd: process.env.HOME || process.cwd(), windowsHide: true });
-          proc.stdout.on("data", (d) => stream.write(d));
-          proc.stderr.on("data", (d) => stream.stderr.write(d));
+          proc.stdout.on("data", (d) => {
+            try {
+              stream.write(d);
+            } catch {}
+          });
+          proc.stderr.on("data", (d) => {
+            try {
+              stream.stderr.write(d);
+            } catch {}
+          });
           proc.on("close", (code) => {
-            stream.exit(code ?? 0);
-            stream.end();
+            try {
+              stream.exit(code ?? 0);
+              stream.end();
+            } catch {}
           });
           proc.on("error", (err) => {
-            stream.stderr.write(String(err.message));
-            stream.exit(127);
-            stream.end();
+            try {
+              stream.stderr.write(String(err.message));
+              stream.exit(127);
+              stream.end();
+            } catch {}
+          });
+          stream.on("close", () => {
+            try {
+              proc.kill();
+            } catch {}
           });
         });
         chan.on("shell", (acc, rej) => {
-          // An interactive shell would bypass the per-user command allowlist.
-          if (this.users.get(session.username)?.allowedCommands.length) return rej();
+          // An interactive shell would bypass the per-user command allowlist and forced command.
+          if (this.config.forceCommand || this.users.get(session.username)?.allowedCommands.length)
+            return rej();
           const stream = acc();
           const shell = IS_WIN ? "powershell.exe" : process.env.SHELL || "bash";
           const term = pty.spawn(shell, [], {

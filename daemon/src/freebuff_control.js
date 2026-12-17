@@ -97,14 +97,16 @@ export function configList() {
 
 export function configGet(name) {
   const rel = String(name || "");
-  if (!CONFIG_ALLOWLIST.includes(rel)) return { ok: false, error: `config not in allowlist: ${rel}` };
+  if (!CONFIG_ALLOWLIST.includes(rel))
+    return { ok: false, name: rel, error: `config not in allowlist: ${rel}` };
   const p = profilePath(rel);
-  if (!p || !fs.existsSync(p)) return { ok: false, error: `no such config: ${rel}` };
-  if (fs.statSync(p).size > MAX_CONFIG_BYTES) return { ok: false, error: "config too large to read" };
+  if (!p || !fs.existsSync(p)) return { ok: false, name: rel, error: `no such config: ${rel}` };
+  if (fs.statSync(p).size > MAX_CONFIG_BYTES)
+    return { ok: false, name: rel, error: "config too large to read" };
   try {
     return { ok: true, name: rel, content: JSON.parse(fs.readFileSync(p, "utf8")) };
   } catch (e) {
-    return { ok: false, error: `unparseable config: ${e.message}` };
+    return { ok: false, name: rel, error: `unparseable config: ${e.message}` };
   }
 }
 
@@ -212,11 +214,11 @@ function skillDirFor(name) {
 
 export function skillGet(name) {
   const dir = skillDirFor(name);
-  if (!dir) return { ok: false, error: `no such skill: ${name}` };
+  if (!dir) return { ok: false, name, error: `no such skill: ${name}` };
   try {
     return { ok: true, name, dir, content: fs.readFileSync(path.join(dir, "SKILL.md"), "utf8") };
   } catch (e) {
-    return { ok: false, error: e.message };
+    return { ok: false, name, error: e.message };
   }
 }
 

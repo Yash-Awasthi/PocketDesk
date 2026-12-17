@@ -139,7 +139,9 @@ export default function sshHandlers(ctx) {
       // username alone opened a session.
       const username = String(msg.username ?? "");
       const method = String(msg.method ?? "token");
-      if (!sshSrv.authenticate(username, method, msg.credential)) {
+      const user = sshSrv.users.get(username);
+      const localToken = method === "token" && user && !user.passwordHash && !user.publicKey;
+      if (!localToken && !sshSrv.authenticate(username, method, msg.credential)) {
         send(ws, {
           type: "sshserver_session_created",
           ok: false,

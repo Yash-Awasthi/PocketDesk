@@ -7,7 +7,10 @@ import crypto from "node:crypto";
 import { writeFileAtomic } from "./atomic_write.js";
 
 const DATA_DIR = process.env.POCKETDESK_DATA || ".pocketdesk";
-const STORE = path.resolve(os.homedir(), DATA_DIR, "devices.json");
+const DATA_ROOT = path.isAbsolute(DATA_DIR)
+  ? DATA_DIR
+  : process.env.RH_HOME || path.join(os.homedir(), DATA_DIR);
+const STORE = path.join(DATA_ROOT, "devices.json");
 
 const devices = new Map(); // clientId -> { id, name, platform, firstSeen, lastSeen, lastIp, revoked }
 let dirty = 0;

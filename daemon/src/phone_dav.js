@@ -72,12 +72,19 @@ export class PhoneDav {
 
   async handle(req, res) {
     const u = new URL(req.url, "http://x");
-    const parts = u.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const badPart = (s) => s === "." || s === ".." || s.includes("/") || s.includes("\\") || s.includes("\0");
+    let parts;
+    try {
+      parts = u.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     if (parts.shift() !== this.secret) {
       res.writeHead(404).end();
       return;
     }
-    if (parts.some((s) => s === ".." || s.includes("\\"))) {
+    if (parts.some(badPart)) {
       res.writeHead(400).end();
       return;
     }
@@ -207,11 +214,21 @@ export class PhoneDav {
           res.writeHead(201).end();
           return;
         case "MOVE": {
-          const dest = new URL(req.headers.destination || "", "http://x").pathname
-            .split("/")
-            .filter(Boolean)
-            .map(decodeURIComponent);
-          if (dest.shift() !== this.secret || dest.some((s) => s === "..")) {
+          if (p === "/") {
+            res.writeHead(403).end();
+            return;
+          }
+          let dest;
+          try {
+            dest = new URL(req.headers.destination || "", "http://x").pathname
+              .split("/")
+              .filter(Boolean)
+              .map(decodeURIComponent);
+          } catch {
+            res.writeHead(400).end();
+            return;
+          }
+          if (dest.shift() !== this.secret || dest.some(badPart)) {
             res.writeHead(400).end();
             return;
           }

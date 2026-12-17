@@ -29,11 +29,11 @@ export function parseToast(xml) {
     if (/placement\s*=\s*["']attribution["']/i.test(m[1])) continue;
     const v = m[2]
       .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-      .replace(/&(#x?[\da-f]+|\w+);/gi, (s, e) =>
-        e[0] === "#"
-          ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1)))
-          : (ENTITIES[e] ?? s),
-      )
+      .replace(/&(#x?[\da-f]+|\w+);/gi, (s, e) => {
+        if (e[0] !== "#") return ENTITIES[e] ?? s;
+        const cp = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+        return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : s;
+      })
       .trim();
     if (v) texts.push(v.slice(0, 500));
   }
@@ -46,6 +46,7 @@ export class PcNotifications extends EventEmitter {
     this.last = -1;
     this.names = new Map();
     this.namesAt = 0;
+    this.watchGen = 0;
   }
 
   get supported() {
@@ -59,12 +60,14 @@ export class PcNotifications extends EventEmitter {
   }
 
   async watch(on) {
+    const gen = ++this.watchGen;
     clearInterval(this.timer);
     this.timer = null;
     if (!on || !this.supported) return;
     let db;
     try {
       db = await this.open();
+      if (gen !== this.watchGen) return;
       this.last = Number(db.prepare("SELECT IFNULL(MAX(Id), 0) AS m FROM Notification").get().m);
     } catch {
       return;
@@ -73,8 +76,10 @@ export class PcNotifications extends EventEmitter {
         db?.close();
       } catch {}
     }
+    if (gen !== this.watchGen) return;
     let busy = false;
     this.timer = setInterval(async () => {
+      if (gen !== this.watchGen) return;
       if (busy) return;
       busy = true;
       try {
@@ -86,6 +91,12 @@ export class PcNotifications extends EventEmitter {
       }
     }, 1000);
     this.timer.unref?.();
+  }
+
+  stop() {
+    this.watchGen++;
+    clearInterval(this.timer);
+    this.timer = null;
   }
 
   async poll() {
@@ -101,11 +112,16 @@ export class PcNotifications extends EventEmitter {
     }
     for (const r of rows) {
       this.last = Math.max(this.last, Number(r.id));
-      const t = parseToast(
-        Buffer.from(r.payload || [])
-          .toString("utf8")
-          .replace(/\0+$/, ""),
-      );
+      let t;
+      try {
+        t = parseToast(
+          Buffer.from(r.payload || [])
+            .toString("utf8")
+            .replace(/\0+$/, ""),
+        );
+      } catch {
+        continue;
+      }
       if (!t || !r.app) continue;
       // FILETIME: 100 ns ticks since 1601.
       const at = r.at ? Number(BigInt(r.at) / 10000n - 11644473600000n) : Date.now();

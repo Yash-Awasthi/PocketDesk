@@ -4,16 +4,16 @@ Scope: `daemon/src/handlers/*.js`. IDs are stable for review.
 
 ## `agents.js`
 
-- **DH-01 - `prompt_enqueue` path traversal/orphan attachments - `partial*`**
+- **DH-01 - `prompt_enqueue` path traversal/orphan attachments - `fixed*`**
   - Severity: high
   - Lines: 391-397
   - Problem: `chatId` from `msg.id` passed to `chat.saveAttachments` before checking chat exists; `../` escaped attachments dir.
-  - Status: `saveAttachments` now rejects non-child paths via resolved-parent check, so traversal write is blocked. Still needs decision on validating chat existence (`c999` test currently enqueues unknown id).
+  - Status: `saveAttachments` rejects non-child paths; `prompt_enqueue` now saves attachments only for a live chat and rejects image prompts for unknown ids while preserving the c999 text-queue test.
 - **DH-02 - `chatmsg` silently drops prompts while waiting - `fixed*`**
   - Severity: medium
   - Lines: 214-238
   - Problem: only rejected `running`; waiting/live proc returned false from `chat.sendUserMessage` and handler ignored result.
-  - Status: handler now rejects `c.proc || running || waiting`. Consider also checking `sendUserMessage` return value.
+  - Status: handler now rejects `running || waiting`; stale process output is guarded by proc identity.
 
 ## `computers.js`
 

@@ -41,15 +41,23 @@ fn main() {
             thumb_rx: n(6).clamp(-32768, 32767) as i16,
             thumb_ry: n(7).clamp(-32768, 32767) as i16,
         };
-        let target = pads.entry(pad).or_insert_with(|| {
+        if !pads.contains_key(&pad) {
             let mut t = Xbox360Wired::new(client.clone(), TargetId::XBOX360_WIRED);
-            let _ = t.plugin();
-            let _ = t.wait_ready();
-            t
-        });
-        // A controller plugged in a moment ago can refuse its first report while Windows sets it up.
+            if let Err(e) = t.plugin() {
+                eprintln!("pad {pad}: {e:?}");
+                continue;
+            }
+            if let Err(e) = t.wait_ready() {
+                eprintln!("pad {pad}: {e:?}");
+                let _ = t.unplug();
+                continue;
+            }
+            pads.insert(pad, t);
+        }
+        let Some(target) = pads.get_mut(&pad) else { continue };
+        // A controller plugged in a moment ago can refuse its first report while Windows sets it up;
+        // retry once immediately so one pad never blocks input for the others.
         if target.update(&state).is_err() {
-            std::thread::sleep(std::time::Duration::from_millis(150));
             if let Err(e) = target.update(&state) {
                 eprintln!("pad {pad}: {e:?}");
             }

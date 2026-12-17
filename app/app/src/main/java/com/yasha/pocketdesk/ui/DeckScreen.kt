@@ -159,18 +159,34 @@ object PcSpeaker {
     var on by mutableStateOf(false)
         private set
     private var player: AacPlayer? = null
+    private var sink: ((ByteArray) -> Unit)? = null
 
     fun set(ws: WsClient, want: Boolean) {
         if (want == on) return
         on = want
         if (want) {
-            player = AacPlayer().also { p -> ws.audioSink = p::feed }
+            val p = AacPlayer()
+            val s: (ByteArray) -> Unit = p::feed
+            player = p
+            sink = s
+            ws.audioSink = s
             ws.sendRaw("""{"type":"pc_audio","on":true}""")
         } else {
             ws.sendRaw("""{"type":"pc_audio","on":false}""")
-            ws.audioSink = null
+            if (ws.audioSink === sink) ws.audioSink = null
+            sink = null
             player?.release()
             player = null
+        }
+    }
+
+    /** Desktop audio owns the sink while open; restore the speaker sink if it was cleared. */
+    fun restore(ws: WsClient) {
+        if (!on || player == null) return
+        if (ws.audioSink == null) {
+            val s: (ByteArray) -> Unit = player!!::feed
+            sink = s
+            ws.audioSink = s
         }
     }
 }

@@ -53,8 +53,13 @@ class MacosAssertion {
   start(reason) {
     if (this.child) return;
     try {
-      this.child = spawn("caffeinate", ["-is"], { stdio: "ignore" });
-      this.child.unref();
+      const child = spawn("caffeinate", ["-is"], { stdio: "ignore" });
+      this.child = child;
+      child.on("error", (e) => {
+        if (this.child === child) this.child = null;
+        this.logger.warn(`[power] Failed to start caffeinate: ${e.message}`);
+      });
+      child.unref();
       this.logger.debug(`[power] macOS caffeinate started: ${reason}`);
     } catch (e) {
       this.logger.warn(`[power] Failed to start caffeinate: ${e.message}`);
@@ -80,21 +85,26 @@ class LinuxAssertion {
   constructor(logger = console) {
     this.logger = logger;
     this.inhibited = false;
+    this.child = null;
   }
 
   start(reason) {
     if (this.inhibited) return;
     try {
-      // Detached: the inhibitor lives until this process exits. spawn reports a missing binary
-      // asynchronously, so the error handler restores the bookkeeping execSync's catch used to do.
+      // Detached: spawn reports a missing binary asynchronously, so the error handler restores bookkeeping.
       const child = spawn(
         "systemd-inhibit",
         ["--what=idle", "--who=PocketDesk", "--why=" + reason, "--mode=block"],
         { detached: true, stdio: "ignore", windowsHide: true },
       );
+      this.child = child;
       child.on("error", (e) => {
+        if (this.child === child) this.child = null;
         this.inhibited = false;
         this.logger.warn(`[power] Failed to inhibit Linux idle: ${e.message}`);
+      });
+      child.on("exit", () => {
+        if (this.child === child) this.child = null;
       });
       child.unref();
       this.inhibited = true;
@@ -105,8 +115,15 @@ class LinuxAssertion {
   }
 
   stop(reason) {
-    if (!this.inhibited) return;
+    if (!this.inhibited && !this.child) return;
+    const child = this.child;
+    this.child = null;
     this.inhibited = false;
+    if (child) {
+      try {
+        child.kill();
+      } catch {}
+    }
     this.logger.debug(`[power] Linux idle uninhibited: ${reason}`);
   }
 
@@ -126,7 +143,7 @@ class WindowsAssertion {
   start(reason) {
     if (this.child) return;
     try {
-      this.child = spawn(
+      const child = spawn(
         "powershell.exe",
         [
           "-NoProfile",
@@ -137,6 +154,11 @@ class WindowsAssertion {
         ],
         { stdio: "ignore", windowsHide: true },
       );
+      this.child = child;
+      this.child.on("error", (e) => {
+        this.child = null;
+        this.logger.warn(`[power] Failed to start keep-awake helper: ${e.message}`);
+      });
       this.child.unref();
       this.logger.debug(`[power] Windows keep-awake helper started: ${reason}`);
     } catch (e) {
@@ -159,6 +181,12 @@ class WindowsAssertion {
   }
 }
 
+class NoopAssertion {
+  start() {}
+  stop() {}
+  dispose() {}
+}
+
 // --- Power Manager ---
 
 export class PowerManager {
@@ -175,8 +203,10 @@ export class PowerManager {
       this.assertion = new MacosAssertion(this.logger);
     } else if (platform === "linux") {
       this.assertion = new LinuxAssertion(this.logger);
-    } else {
+    } else if (platform === "windows") {
       this.assertion = new WindowsAssertion(this.logger);
+    } else {
+      this.assertion = new NoopAssertion();
     }
   }
 

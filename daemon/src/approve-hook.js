@@ -10,6 +10,7 @@ process.stdin.on("end", async () => {
     const hook = JSON.parse(raw);
     const res = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       headers: { authorization: "Bearer " + process.env.RH_APPROVAL_KEY, "content-type": "application/json" },
       body: JSON.stringify({
         owner: process.env.RH_APPROVAL_OWNER,

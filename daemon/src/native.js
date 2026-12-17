@@ -21,7 +21,7 @@ export function findNative(name) {
 
 /** Runs [exe] with [args] elevated (UAC prompt) and resolves to its exit code. */
 export function runElevated(exe, args) {
-  const list = args.map((a) => `'${String(a).replace(/'/g, "''")}'`).join(",");
+  const list = args.map((a) => `'"${String(a).replace(/'/g, "''").replace(/"/g, '""')}"'`).join(",");
   const cmd = `$p = Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList ${list || "@()"} -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`;
   return new Promise((resolve) => {
     const p = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], {

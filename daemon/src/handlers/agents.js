@@ -391,7 +391,10 @@ export default function agentsHandlers(ctx) {
     async prompt_enqueue(ws, msg) {
       const chatId = String(msg.id ?? "");
       let text = String(msg.text ?? "").trim();
-      const imagePaths = chat.saveAttachments(chatId, msg.images);
+      const target = chat.get(chatId);
+      const imagePaths = target ? chat.saveAttachments(chatId, msg.images) : [];
+      if (!target && Array.isArray(msg.images) && msg.images.length)
+        return send(ws, { type: "prompt_queued", ok: false, error: `no such chat: ${chatId}` });
       if (imagePaths.length) text = `${text}\n\nAttached image(s): ${imagePaths.join(", ")}`.trim();
       if (!text) return send(ws, { type: "prompt_queued", ok: false, error: "empty prompt" });
       const r = promptQueue.enqueue(chatId, text);

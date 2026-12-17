@@ -15,9 +15,11 @@ register("help", "List all available slash commands", () => {
 });
 
 register("status", "Show session status summary", () => {
-  const all = [...sessions.summary(), ...chat.summary()];
-  const running = all.filter((s) => s.state === "running").length;
-  const idle = all.filter((s) => s.state === "idle").length;
+  const terminals = sessions.summary();
+  const chats = chat.summary();
+  const all = [...terminals, ...chats];
+  const running = terminals.length + chats.filter((s) => s.state === "running").length;
+  const idle = chats.filter((s) => s.state === "idle").length;
   return `Sessions: ${all.length} total, ${running} running, ${idle} idle`;
 });
 
@@ -36,11 +38,7 @@ register("agents", "List available agent manifests", () => {
 });
 
 register("clear", "Clear the current chat transcript", (_args, chatId) => {
-  const c = chat.get(chatId);
-  if (c) {
-    c.transcript = [];
-    return "Transcript cleared.";
-  }
+  if (chat.clearHistory(chatId)) return "Transcript cleared.";
   return "No active chat session.";
 });
 

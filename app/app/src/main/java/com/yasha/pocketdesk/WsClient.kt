@@ -163,6 +163,8 @@ class WsClient(
     /** fb_skill_get / fb_config_get payloads, for the dialog that asked. */
     val skillContent = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val configContent = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val skillResult = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
+    val configResult = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
 
     // ── Desktop control state (AnyDesk-style screen viewer) ──
     /** The PC's OS as Node names it (win32, darwin, linux); empty from a daemon too old to say. */
@@ -329,13 +331,23 @@ class WsClient(
 
     /** Probed now and then by Link: a cable that comes up while the link is down is tried at once. */
     fun usbProbe() {
-        val url = usbUrl() ?: return
-        val port = java.net.URI(url).port
-        val up = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 300) }; true }.getOrDefault(false)
-        if (up == usbUp) return
-        usbUp = up
-        if (up && (status == Status.Reconnecting || status == Status.Connecting) && !userClosed) reconnectScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-            retryJob?.cancel(); reconnectNow()
+        mainHandler.post {
+            val url = usbUrl() ?: return@post
+            if (userClosed) return@post
+            val port = java.net.URI(url).port
+            reconnectScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val up = runCatching {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 300) }
+                    true
+                }.getOrDefault(false)
+                mainHandler.post {
+                    if (up == usbUp) return@post
+                    usbUp = up
+                    if (up && (status == Status.Reconnecting || status == Status.Connecting) && !userClosed) {
+                        retryJob?.cancel(); reconnectNow()
+                    }
+                }
+            }
         }
     }
 
@@ -1407,8 +1419,19 @@ class WsClient(
                     failure(str(m, "error") ?: "Freebuff account change failed")
                 }
             }
-            "fb_skill_get" -> skillContent.tryEmit(if (bool(m, "ok") == true) str(m, "content") ?: "" else "Could not load: ${str(m, "error")}")
-            "fb_config_get" -> if (bool(m, "ok") == true) configContent.tryEmit(m["content"]?.toString() ?: "") else failure(str(m, "error") ?: "config unreadable")
+            "fb_skill_get" -> {
+                val text = if (bool(m, "ok") == true) str(m, "content") ?: "" else "Could not load: ${str(m, "error")}"
+                skillContent.tryEmit(text)
+                skillResult.tryEmit((str(m, "name") ?: "") to text)
+            }
+            "fb_config_get" -> if (bool(m, "ok") == true) {
+                val content = m["content"]?.toString() ?: ""
+                configContent.tryEmit(content)
+                configResult.tryEmit((str(m, "name") ?: "") to content)
+            } else {
+                configResult.tryEmit((str(m, "name") ?: "") to "")
+                failure(str(m, "error") ?: "config unreadable")
+            }
             "fb_config_set", "fb_skill_run", "fb_app_open", "fb_app_quit" ->
                 if (bool(m, "ok") == false) failure(str(m, "error") ?: "${type.removePrefix("fb_").replace('_', ' ')} failed")
                 else if (type == "fb_config_set") send(Proto.fbConfigList()) else if (type != "fb_skill_run") send(Proto.fbStatus())

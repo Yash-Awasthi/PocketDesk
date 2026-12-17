@@ -28,6 +28,7 @@ function startAdbQr({ adb, onPaired, onEnd }) {
       const s = (await adb.mdns()).find((x) => x.type === "pairing" && x.name === name);
       if (s) {
         const r = await adb.pair(s.address, s.port, pass);
+        if (stopped) return;
         if (r.ok) {
           end("paired");
           if (onPaired) onPaired(s);

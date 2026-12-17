@@ -49,19 +49,26 @@ export class Webcam extends EventEmitter {
     this.session = session;
     this.state = "starting";
     this.error = "";
-    this.vcam = spawn(host, ["--name", name || "Phone"], {
+    const vcam = spawn(host, ["--name", name || "Phone"], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
-    this.vcam.stderr.on("data", (d) => {
+    this.vcam = vcam;
+    vcam.stderr.on("data", (d) => {
       this.error = String(d).trim();
     });
-    this.vcam.on("exit", () => {
+    vcam.on("error", (e) => {
+      this.error = `webcam helper: ${e.message}`;
+      this.emit("change");
       if (this.session === session) this.stop();
     });
-    this.vcam.stdin.on("error", () => {});
+    vcam.on("exit", () => {
+      if (this.session === session) this.stop();
+    });
+    vcam.stdin.on("error", () => {});
     let size = null;
     session.on("size", (s) => {
+      if (this.session !== session) return;
       // A new size (the phone turned, the other camera) needs a decoder that knows it. The same
       // size again is only the encoder restarting, and the running decoder keeps going.
       if (size && size.width === s.width && size.height === s.height) return;
@@ -69,6 +76,7 @@ export class Webcam extends EventEmitter {
       this.decoder(s);
     });
     session.on("video", (p) => {
+      if (this.session !== session) return;
       // Kept even before a decoder exists: the parameter sets can come ahead of the size.
       if (p.config) this.config = p.data;
       if (!this.ff || this.ff.killed) return;
@@ -118,9 +126,11 @@ export class Webcam extends EventEmitter {
     this.ff = ff;
     ff.stdin.on("error", () => {});
     ff.stderr.on("data", (d) => {
+      if (this.ff !== ff) return;
       this.error = `ffmpeg: ${String(d).trim().split(/\r?\n/).pop()}`;
     });
     ff.on("error", (e) => {
+      if (this.ff !== ff) return;
       this.error = `ffmpeg: ${e.message}`;
       this.emit("change");
     });
@@ -132,6 +142,7 @@ export class Webcam extends EventEmitter {
     let pending = [];
     let have = 0;
     ff.stdout.on("data", (d) => {
+      if (this.ff !== ff) return;
       pending.push(d);
       have += d.length;
       while (have >= len) {
@@ -161,9 +172,16 @@ export class Webcam extends EventEmitter {
     try {
       this.ff?.kill();
     } catch {}
+    const vcam = this.vcam;
     try {
-      this.vcam?.stdin.end();
+      vcam?.stdin.end();
     } catch {}
+    if (vcam)
+      setTimeout(() => {
+        try {
+          if (vcam.exitCode === null) vcam.kill();
+        } catch {}
+      }, 500).unref?.();
     const s = this.session;
     this.session = null;
     this.ff = null;

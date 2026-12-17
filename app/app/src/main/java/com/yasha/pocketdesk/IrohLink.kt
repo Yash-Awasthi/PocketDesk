@@ -43,13 +43,16 @@ class IrohLink(
     private val closed = AtomicBoolean(false)
     @Volatile private var conn: Connection? = null
     @Volatile private var maxDatagram = -1L
+    @Volatile private var lease: Node.Lease? = null
 
     fun start(onOpen: () -> Unit) {
         scope.launch {
             try {
                 val addr = EndpointTicket.fromString(ticket).endpointAddr()
                 // An unreachable PC or dead network never fails on its own; the timeout hands over to the reconnect.
-                val c = kotlinx.coroutines.withTimeout(CONNECT_TIMEOUT_MS) { Node.endpoint(addr.relayUrl()).connect(addr, ALPN) }
+                val epLease = Node.acquire(addr.relayUrl())
+                lease = epLease
+                val c = kotlinx.coroutines.withTimeout(CONNECT_TIMEOUT_MS) { epLease.endpoint.connect(addr, ALPN) }
                 conn = c
                 maxDatagram = -1L
                 val bi = c.openBi()
@@ -245,6 +248,8 @@ class IrohLink(
     private fun finish(code: Int?, reason: String) {
         if (!closed.compareAndSet(false, true)) return
         runCatching { conn?.close(1006L, reason.take(80).toByteArray()) }
+        lease?.release()
+        lease = null
         outbox.close()
         uploads.close()
         scope.cancel()
@@ -253,8 +258,21 @@ class IrohLink(
 
     /** Endpoints share one persisted secret, so the PC always sees the same device key. */
     object Node {
-        private val eps = HashMap<String, Endpoint>()
+        internal class Entry(val endpoint: Endpoint, var refs: Int = 0, var stale: Boolean = false)
+        class Lease internal constructor(
+            val endpoint: Endpoint,
+            private val node: Node,
+            private val entry: Entry,
+        ) {
+            private val released = AtomicBoolean(false)
+            fun release() {
+                if (released.compareAndSet(false, true)) node.release(entry)
+            }
+        }
+
+        private val eps = HashMap<String, Entry>()
         private val lock = Mutex()
+        private val nodeScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         private lateinit var prefs: android.content.SharedPreferences
 
         // Read on first dial, on the IO thread: Keystore and native key generation stay off app start.
@@ -274,18 +292,36 @@ class IrohLink(
         /** Android denies iroh the netlink socket it watches interfaces with, so a network change is told to it. */
         fun networkChanged() { stale = true }
 
-        suspend fun endpoint(relay: String?): Endpoint = lock.withLock {
+        suspend fun acquire(relay: String?): Lease = lock.withLock {
             if (stale) {
                 stale = false
-                eps.values.forEach { runCatching { it.shutdown() } }
-                eps.clear()
+                for (k in eps.keys.toList()) {
+                    val e = eps.remove(k) ?: continue
+                    e.stale = true
+                    if (e.refs <= 0) runCatching { e.endpoint.shutdown() }
+                }
             }
             val k = relay ?: ""
-            eps[k] ?: Endpoint.bind(
-                // n0's relays come with its address lookup, which follows the PC across relay changes.
-                if (relay == null || ".n0.iroh.link" in relay) EndpointOptions(preset = presetN0(), secretKey = key, alpns = listOf(ALPN))
-                else EndpointOptions(preset = presetMinimal(), secretKey = key, alpns = listOf(ALPN), relayMode = RelayMode.customFromUrls(listOf(relay))),
+            val e = eps[k] ?: Entry(
+                Endpoint.bind(
+                    // n0's relays come with its address lookup, which follows the PC across relay changes.
+                    if (relay == null || ".n0.iroh.link" in relay) EndpointOptions(preset = presetN0(), secretKey = key, alpns = listOf(ALPN))
+                    else EndpointOptions(preset = presetMinimal(), secretKey = key, alpns = listOf(ALPN), relayMode = RelayMode.customFromUrls(listOf(relay))),
+                ),
             ).also { eps[k] = it }
+            e.refs++
+            Lease(e.endpoint, this, e)
+        }
+
+        private fun release(entry: Entry) {
+            nodeScope.launch {
+                var shutdown = false
+                lock.withLock {
+                    entry.refs = (entry.refs - 1).coerceAtLeast(0)
+                    if (entry.refs == 0 && entry.stale) shutdown = true
+                }
+                if (shutdown) runCatching { entry.endpoint.shutdown() }
+            }
         }
     }
 

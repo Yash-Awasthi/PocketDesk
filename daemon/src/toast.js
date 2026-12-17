@@ -27,8 +27,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 let proc = null;
 // What we showed lately, so this PC's notification forwarding never sends the phone its own back.
 const shown = new Map();
+const key = (title, body) => `${String(title).slice(0, 200)}\u0001${String(body).slice(0, 500)}`;
 export const ours = (title, body) => {
-  const at = shown.get(`${title}${body}`);
+  const at = shown.get(key(title, body));
   return !!at && Date.now() - at < 120_000;
 };
 
@@ -39,6 +40,9 @@ function shell() {
     windowsHide: true,
   });
   proc.stdin.on("error", () => {});
+  proc.on("error", () => {
+    proc = null;
+  });
   proc.on("exit", () => {
     proc = null;
   });
@@ -48,7 +52,7 @@ function shell() {
 /** Shows a toast on this PC (Windows only); [tag] replaces an earlier toast with the same tag. */
 export function toast({ title, body = "", app = "Phone", tag, call = false }) {
   if (process.platform !== "win32" || !title) return;
-  shown.set(`${String(title).slice(0, 200)}${String(body).slice(0, 500)}`, Date.now());
+  shown.set(key(title, body), Date.now());
   if (shown.size > 100) shown.delete(shown.keys().next().value);
   shell().stdin.write(
     JSON.stringify({

@@ -362,8 +362,7 @@ class MainActivity : ComponentActivity() {
         // One welcome can carry a token and an iroh address at once: serialised, neither update is lost.
         synchronized(bookLock) {
             val book = ServerBook(applicationContext)
-            val list = book.load()
-            if (list.isNotEmpty()) book.save(list.map(change))
+            book.update { list -> if (list.isEmpty()) list else list.map(change) }
         }
     }
 

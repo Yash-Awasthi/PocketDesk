@@ -50,7 +50,7 @@ Scope: `daemon/src` core/transport/security files. IDs are stable for review.
 - Problem: generation skipped if cert file missing but `tls.enabled` true, or stale cert/key mismatch.
 - Fix applied: generate when either cert or key file is missing; set `tls.enabled=false` if generation fails.
 
-## DC-09 - Devices store ignores `RH_HOME` - `open`
+## DC-09 - Devices store ignores `RH_HOME` - `fixed*`
 - Severity: medium
 - File: `daemon/src/devices.js:9-10`
 - Problem: relative `POCKETDESK_DATA` resolves against `os.homedir()` only, unlike `config.js`/`logbook.js`; relocated profile splits state and leaves test state in real home. Same pattern exists in chat/scheduler/session-store.
@@ -98,13 +98,13 @@ Scope: `daemon/src` core/transport/security files. IDs are stable for review.
 - Problem: preceding bytes sent without await before `process.exit(0)`.
 - Fix applied: async handler awaits send before `done("detached")`.
 
-## DC-17 - Pipelined hello/message auth race - `open`
+## DC-17 - Pipelined hello/message auth race - `fixed*`
 - Severity: medium
 - File: `daemon/src/server.js:520-533, 602`
 - Problem: auth runs in a `plugins.callHook(...).then` microtask; a second pipelined frame can hit `!ws._authed` first and close with `hello first`.
 - Fix: serialize message processing per socket or mark auth synchronously before the hook. Note: plugin `modify` handling was already applied at `server.js:523-540`, but this race remains.
 
-## DC-18 - RedMode protected sweep keeps retrying dead helper - `open`
+## DC-18 - RedMode protected sweep keeps retrying dead helper - `open (needs approval)`
 - Severity: low/verify
 - File: `daemon/src/desktop/capture.js:3166-3177`
 - Problem: built-in RedMode keeps 2s sweep alive even with no viewers and retries dead helper forever. Confirm intended behavior before changing.

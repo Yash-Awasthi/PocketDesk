@@ -131,23 +131,33 @@ class PcFilesProvider : DocumentsProvider() {
         tmp.delete()
         val done = java.util.concurrent.CountDownLatch(1)
         var ok = false
-        var closed = false
-        var failed = false
-        val lock = Any()
-        try {
-            tmp.outputStream().use { out ->
-                Link.client.downloadFile(path, { bytes ->
-                    synchronized(lock) {
-                        if (!closed) runCatching { out.write(bytes) }.onFailure { failed = true }
+        val queue = java.util.concurrent.LinkedBlockingQueue<ByteArray?>()
+        val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val writer = Thread {
+            try {
+                tmp.outputStream().use { out ->
+                    while (true) {
+                        val bytes = queue.take() ?: break
+                        out.write(bytes)
                     }
-                }, { _, _ -> }) { err -> ok = err == null; done.countDown() }
-                if (!done.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
-                    Link.client.cancelDownload(path)
-                    ok = false
                 }
-                synchronized(lock) { closed = true }
+            } catch (_: Throwable) {
+                failed.set(true)
             }
-            if (!ok || failed) {
+        }.apply { start() }
+        try {
+            Link.client.downloadFile(path, { bytes -> queue.put(bytes) }, { _, _ -> }) { err ->
+                ok = err == null
+                done.countDown()
+            }
+            if (!done.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
+                Link.client.cancelDownload(path)
+                ok = false
+            }
+            queue.put(null)
+            writer.join(10_000)
+            if (writer.isAlive) failed.set(true)
+            if (!ok || failed.get()) {
                 tmp.delete()
                 return false
             }
@@ -158,6 +168,7 @@ class PcFilesProvider : DocumentsProvider() {
             }
             return true
         } catch (e: Exception) {
+            queue.offer(null)
             tmp.delete()
             return false
         }

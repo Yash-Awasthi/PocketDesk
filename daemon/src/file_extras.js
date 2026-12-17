@@ -32,9 +32,9 @@ export async function zipFolder(p) {
   const [bin, args] = IS_WIN
     ? [
         path.join(process.env.WINDIR || "C:\\Windows", "System32", "tar.exe"),
-        ["-a", "-cf", zip, "-C", path.dirname(dir), path.basename(dir)],
+        ["-a", "-cf", zip, "-C", path.dirname(dir), "--", path.basename(dir)],
       ]
-    : ["zip", ["-r", "-q", zip, path.basename(dir)]];
+    : ["zip", ["-r", "-q", zip, "--", path.basename(dir)]];
   return new Promise((resolve) => {
     execFile(
       bin,
@@ -42,6 +42,9 @@ export async function zipFolder(p) {
       { cwd: path.dirname(dir), windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: 1 << 20 },
       (err, _out, stderr) => {
         if (err || !fs.existsSync(zip)) {
+          try {
+            fs.rmSync(zip, { force: true });
+          } catch {}
           return resolve({
             type: "fs_zip",
             path: p,

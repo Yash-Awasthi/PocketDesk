@@ -34,42 +34,62 @@ export class PcMedia extends EventEmitter {
   watch(on) {
     this.users = Math.max(0, this.users + (on ? 1 : -1));
     if (this.users && !this.timer && process.platform === "win32") {
-      this.proc = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", SCRIPT], {
-        stdio: ["pipe", "pipe", "ignore"],
-        windowsHide: true,
-      });
-      this.proc.stdin.on("error", () => {});
-      let buf = "";
-      this.proc.stdout.on("data", (d) => {
-        buf += d;
-        for (let i; (i = buf.indexOf("\n")) >= 0;) {
-          const line = buf.slice(0, i).trim();
-          buf = buf.slice(i + 1);
-          // A session can read empty for a poll while it changes tracks; only a run of them means nothing plays.
-          this.empty = line === "{}" ? (this.empty || 0) + 1 : 0;
-          if (line === "{}" && this.empty < 3) continue;
-          if (line && line !== this.last) {
-            this.last = line;
-            try {
-              this.emit("change", JSON.parse(line));
-            } catch {}
-          }
-        }
-      });
-      this.proc.on("exit", () => {
-        this.proc = null;
-      });
-      const ask = () => this.proc?.stdin.write("\n");
-      ask();
-      this.timer = setInterval(ask, 2000);
-      this.timer.unref?.();
+      this._start();
     } else if (!this.users && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
       try {
         this.proc?.kill();
       } catch {}
+      this.proc = null;
       this.last = "";
     }
+  }
+
+  _start() {
+    if (this.proc) return;
+    const p = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", SCRIPT], {
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    this.proc = p;
+    p.stdin.on("error", () => {});
+    let buf = "";
+    p.stdout.on("data", (d) => {
+      if (this.proc !== p) return;
+      buf += d;
+      for (let i; (i = buf.indexOf("\n")) >= 0;) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        // A session can read empty for a poll while it changes tracks; only a run of them means nothing plays.
+        this.empty = line === "{}" ? (this.empty || 0) + 1 : 0;
+        if (line === "{}" && this.empty < 3) continue;
+        if (line && line !== this.last) {
+          this.last = line;
+          try {
+            this.emit("change", JSON.parse(line));
+          } catch {}
+        }
+      }
+    });
+    const stop = () => {
+      if (this.proc !== p) return;
+      this.proc = null;
+      if (this.users > 0 && this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+        setTimeout(() => {
+          if (this.users > 0 && !this.timer) this._start();
+        }, 1000).unref?.();
+      }
+    };
+    p.on("error", stop);
+    p.on("exit", stop);
+    const ask = () => {
+      if (this.proc === p) p.stdin.write("\n");
+    };
+    ask();
+    this.timer = setInterval(ask, 2000);
+    this.timer.unref?.();
   }
 }

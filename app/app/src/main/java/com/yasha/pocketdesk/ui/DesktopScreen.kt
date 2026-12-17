@@ -141,7 +141,10 @@ fun DesktopScreen(
         val sink: ((ByteArray) -> Unit)? = player?.let { p -> { b -> p.feed(b) } }
         if (sink != null) ws.audioSink = sink
         onDispose {
-            if (ws.audioSink === sink) ws.audioSink = null
+            if (ws.audioSink === sink) {
+                ws.audioSink = null
+                PcSpeaker.restore(ws)
+            }
             player?.release()
         }
     }
@@ -715,7 +718,7 @@ fun DesktopScreen(
             // Wide windows put the controls in a rail beside the picture; a hinge is never drawn across.
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (layout.controlsBeside && !fullscreen && !phone) {
-                    Row(Modifier.fillMaxSize().padding(start = layout.start)) {
+                    Row(Modifier.width(layout.start + layout.width).fillMaxHeight().padding(start = layout.start)) {
                         if (layout.railStart < layout.pictureStart) {
                             Spacer(Modifier.width(layout.railStart - layout.start))
                             Rail(Modifier.width(layout.railWidth - 1.dp).fillMaxHeight())
@@ -729,7 +732,7 @@ fun DesktopScreen(
                         Spacer(Modifier.weight(1f))
                     }
                 } else {
-                    Picture(Modifier.fillMaxSize().padding(start = layout.start).testTag("desktop.picture"))
+                    Picture(Modifier.width(layout.start + layout.width).fillMaxHeight().padding(start = layout.start).testTag("desktop.picture"))
                 }
             }
 

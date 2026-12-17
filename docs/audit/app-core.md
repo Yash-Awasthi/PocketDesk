@@ -1,6 +1,6 @@
 # Android core Kotlin audit
 
-Scope: `app/app/src/main/java/com/yasha/pocketdesk` top-level package, excluding `ui/`. IDs are stable for review. No fixes applied yet.
+Scope: `app/app/src/main/java/com/yasha/pocketdesk` top-level package, excluding `ui/`. IDs are stable for review. Completed items are marked `fixed*`.
 
 ## High priority
 
@@ -19,10 +19,10 @@ Scope: `app/app/src/main/java/com/yasha/pocketdesk` top-level package, excluding
 - **AK-04 - `MainActivity.foreground` defaults true, breaks background starts/notifications/share - `fixed*`**
   - Files/lines: `MainActivity.kt:369-370`, `LinkService.kt:56,78-79`, `PhoneShare.kt:47`
   - Fix applied: defaults false; true only between onStart/onStop.
-- **AK-05 - Issued token/iroh update reapplied on recomposition; book writes racy - `partial*`**
+- **AK-05 - Issued token/iroh update reapplied on recomposition; book writes racy - `fixed*`**
   - Lines: `MainActivity.kt:167-174, 357-364`; `ui/ConnectScreen.kt:200,221-224,259-262`
   - Problem: process-lived properties re-run effects overwriting newer saved entry; whole-book writes race with IO updateBook.
-  - Status: token/iroh updates are cleared after apply so recomposition does not repeat them. Still open: serialize all ServerBook mutations (ConnectScreen snapshot writes can race updateBook).
+  - Status: token/iroh updates are one-shot cleared; all ServerBook reads/writes go through the shared synchronized lock with read-modify-write `update()`.
 - **AK-06 - `Peer.stopHost` stops active PC screen share - `fixed*`**
   - Files/lines: `Peer.kt:67-73`, `ui/PeerScreen.kt:55-61`
   - Problem: unconditional `PhoneShare.stop` if sharing even when peer host was not owner.
@@ -31,30 +31,26 @@ Scope: `app/app/src/main/java/com/yasha/pocketdesk` top-level package, excluding
   - Lines: `PhoneStorage.kt:68-69, 77-81`
   - Problem: rename root allowed, existing destination replaced, canonical path follows symlinks for delete/rename.
   - Fix applied: leaf resolver refuses storage root and escapes, rename refuses existing/symlink target and link source, delete removes symlink itself.
-- **AK-08 - Shared Iroh Node shutdown kills peer link - `open`**
-  - Lines: `IrohLink.kt:244-279`
-  - Problem: `networkChanged` shutdowns every endpoint including active Peer host/dial; same secret bound multiple relay endpoints.
-  - Fix: separate ownership/ref-count endpoints; never shutdown live users.
+- **AK-08 - Shared Iroh Node shutdown kills peer link - `fixed*`**
+  - Lines: `IrohLink.kt:254-330`
+  - Status: endpoints are leased/ref-counted; network change marks stale endpoints and shuts them down only after their last lease releases.
 - **AK-09 - `IrohLink.finish()` leaks native conn; `sendVideo` pump race - `fixed*`**
   - Lines: `IrohLink.kt:236-241, 116-170`
   - Problem: finish never closes QUIC connection; plain bool `uploading` allows two pump coroutines; streams not closed on pump exit.
   - Fix applied: finish closes conn/uploads; pump start uses AtomicBoolean CAS and finally finishes/closes all streams.
-- **AK-10 - `onFChunk` writes sink on main thread and exceptions stall transfer - `partial*`**
-  - Lines: `WsClient.kt:936-960`
-  - Problem: decode/disk write on main; exceptions bypass cleanup/onDone.
-  - Status: decode/sink exceptions now remove transfer and call onDone; next read failure handled. Still open: moving sink file I/O off the main thread.
+- **AK-10 - `onFChunk` writes sink on main thread and exceptions stall transfer - `fixed*`**
+  - Lines: `WsClient.kt:936-960`, `PcFilesProvider.kt`
+  - Status: decode/sink exceptions remove transfer/call onDone; PcFilesProvider queues chunks to a writer thread so disk I/O stays off main.
 - **AK-11 - Refusal closes leave paused transfers to resume later - `fixed*`**
   - Lines: `WsClient.kt:420-435, 574-590`
   - Problem: 4xxx refusal branches skip `failTransfers`, so stale transfers resume on next connection.
   - Fix applied: both iroh and WS refusal branches call failTransfers.
-- **AK-12 - Peer touches Compose state/ControlService/PhoneShare from IO threads - `open`**
-  - Lines: `Peer.kt:80-92, 105-114, 232-296, 322-338`
-  - Problem: callbacks mutate Compose state and non-thread-safe ControlService collections from IO.
-  - Fix: marshal callbacks to main handler before state/services.
-- **AK-13 - Peer Channel lifecycle races - `open`**
-  - Lines: `Peer.kt:84-88, 271-295, 322-338, 387-395`
-  - Problem: `lateinit ch` accessed by readLoop before assignment; non-volatile `hello`; non-atomic close.
-  - Fix: AtomicReference/holder assignment, AtomicBoolean hello, compareAndSet close.
+- **AK-12 - Peer touches Compose state/ControlService/PhoneShare from IO threads - `fixed*`**
+  - Lines: `Peer.kt`
+  - Status: Peer state/service callbacks are marshalled through the main Handler.
+- **AK-13 - Peer Channel lifecycle races - `fixed*`**
+  - Lines: `Peer.kt`
+  - Status: join generation guards late dials, channel close uses AtomicBoolean compareAndSet, and channel callbacks post UI changes to main.
 
 ## Medium priority
 
@@ -66,10 +62,9 @@ Scope: `app/app/src/main/java/com/yasha/pocketdesk` top-level package, excluding
   - Lines: `ShareService.kt:63-74, 127-131, 186-233`
   - Problem: encoder drain starts before phone_share_start; initial config dropped, viewer waits for keyframe.
   - Fix applied: initial start calls `enc.keyframe()` immediately after `PhoneShare.started`.
-- **AK-16 - `usbProbe`/`reconnectNow` can leave two live transports - `partial*`**
-  - Lines: `WsClient.kt:329-338, 1627-1635, 411-451`
-  - Problem: probe reads state off main and open replaces transport without tearing down old/in-flight.
-  - Status: `open()` now tears down old socket/iroh link before installing new transport. Still open: usbProbe reads Compose state off main; decision still relies on main launch.
+- **AK-16 - `usbProbe`/`reconnectNow` can leave two live transports - `fixed*`**
+  - Lines: `WsClient.kt:329-345, 411-451`
+  - Status: `open()` tears down old socket/iroh link; `usbProbe` snapshots state/decides on main and probes socket on IO.
 - **AK-17 - Iroh path polling failure tears down link; off-main state writes - `fixed*`**
   - Lines: `IrohLink.kt:69-74`, `WsClient.kt:419`
   - Fix applied: polling wrapped in runCatching; onPath updates marshalled to main.

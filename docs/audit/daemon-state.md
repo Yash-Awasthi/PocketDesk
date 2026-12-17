@@ -4,20 +4,20 @@ Scope: state/protocol/feature daemon files. IDs are stable for review.
 
 ## High severity
 
-- **DS-01 - Policy kill switches miss handlers - `partial*`**
+- **DS-01 - Policy kill switches miss handlers - `fixed*`**
   - Files: `daemon/src/policy.js:195-216`, `handlers/remote.js:548-549`, `handlers/pc_pad.js:47-73`, `handlers/phone_adb.js:951,1096,1107,1134`
   - Problem: `CLIPBOARD` missed `clippy_latest`; `REMOTE_CONTROL` missed `pc_gamepad`; `PHONE_CONTROL` missed `adb_action`, `adb_push`, `adb_grant_app`, `adb_screenshot`, `adb_setup`, `adb_qr_stop`.
-  - Status: all listed additions applied. Still decide whether `pc_audio`/`pc_media_watch` belong in `REMOTE_CONTROL`.
+  - Status: all listed additions applied; `pc_audio` and `pc_media_watch` remain read-only/media features outside `REMOTE_CONTROL` (pc_audio can keep its listener through desktop_stop).
 
 - **DS-02 - `fileOp` deletes/renames cwd on empty/root path - `fixed*`**
   - File: `daemon/src/fs_ops.js:136-153`
   - Problem: empty path or root became empty basename, target resolved to process cwd.
   - Status: empty raw, drive roots, empty basename rejected.
 
-- **DS-03 - Attachment path traversal via `saveAttachments(chatId)` - `partial*`**
+- **DS-03 - Attachment path traversal via `saveAttachments(chatId)` - `fixed*`**
   - Files: `daemon/src/chat.js:53-68`, `handlers/agents.js:391-394`
   - Problem: `path.join(ATTACH_DIR, chatId)` escaped on `../`; handler did not verify chat exists.
-  - Status: `saveAttachments` now computes resolved child and rejects non-direct children/empty ids. Remaining: chat existence validation decision for `prompt_enqueue` (test uses `c999`).
+  - Status: `saveAttachments` computes resolved child and rejects non-direct children/empty ids; `prompt_enqueue` requires a live chat before writing attachments.
 
 - **DS-04 - `@file` mentions read arbitrary PC files - `fixed*`**
   - Files: `daemon/src/mentions.js:29-66`, `handlers/files.js:222-229`
@@ -89,9 +89,9 @@ Scope: state/protocol/feature daemon files. IDs are stable for review.
   - Problem: unlimited in-memory jobs, save slices last 200, init drops unfired `once` jobs, resume overwrites once delay with interval.
   - Status: cap enforced at schedule time (drops done/oldest); unfired once jobs (runCount 0) retained; once delay stored and restored on resume.
 
-- **DS-19 - Timeline shutdown/clear issues - `partial*`**
+- **DS-19 - Timeline shutdown/clear issues - `fixed*`**
   - File: `daemon/src/timeline.js:34-44, 79-84`
-  - Status: clear cancels pending timer; writes now atomic with 0600. Still open: flush pending debounce on process exit.
+  - Status: clear cancels pending timer; writes atomic with 0600; `flush()` called from server process exit.
 
 - **DS-20 - Plugin hooks incomplete - `fixed*`**
   - Files: `plugins.js:192-213`, `server.js:524`, `plugins/metrics-plugin.js:46-55`, `plugins/logger-plugin.js:21-24`
@@ -101,10 +101,9 @@ Scope: state/protocol/feature daemon files. IDs are stable for review.
   - Files: `stats.js:17-26`, `stats_usage.js:23-29, 51, 75`
   - Status: stats_usage coercing finite numbers; stats caches last CPU percentage when delta is zero so back-to-back calls do not overwrite with null.
 
-- **DS-22 - Slash `/status` counts and `/clear` persisted history - `open`**
-  - Files: `slash-commands.js:17-22, 38-45`
-  - Problem: session summary items lack state; `/clear` leaves chat-history file and does not notify sockets.
-  - Fix: include state/status or use real fields; update/delete history and broadcast clear.
+- **DS-22 - Slash `/status` counts and `/clear` persisted history - `fixed*`**
+  - Files: `slash-commands.js:17-22, 38-45`, `chat.js`
+  - Status: `/status` counts terminals as running and chats by state; `/clear` clears transcript, removes history file, and broadcasts `chatcleared`.
 
 - **DS-23 - Cancelled/failed turns not persisted - `fixed*`**
   - File: `daemon/src/chat.js:765-790`
@@ -115,17 +114,16 @@ Scope: state/protocol/feature daemon files. IDs are stable for review.
   - Problem: caller-controlled agentSession can pre-trust arbitrary session; trust never expires.
   - Status: approvals only trust `agentSession` when proposal detail has hook marker from real hook request; trust entries expire after 24h.
 
-- **DS-25 - Recorder filename collisions / zip temp issues - `partial*`**
+- **DS-25 - Recorder filename collisions / zip temp issues - `fixed*`**
   - Files: `recorder.js:10, 181`, `file_extras.js:15-37`
-  - Problem: same-second recording overwrites prior audit file; stale zips accumulate; leading-dash basename treated as option.
-  - Status: recorder stamp now includes milliseconds and random suffix. Still open: file_extras zip temp cleanup/leading-dash option handling.
+  - Status: recorder stamp includes milliseconds and random suffix; zip uses `--`, removes failed zip temp output, and prunes stale zips.
 
 - **DS-26 - Sessions eviction/reaper gaps - `fixed*`**
   - File: `daemon/src/sessions.js:68-78, 109-114`
   - Problem: eviction lacks `gone` event; idle reaper lacks Windows tree kill/hangUpGroup.
   - Status: eviction emits `gone`; idle reaper now uses shared `kill()` tree-kill/hangUpGroup routine before marking gone.
 
-- **DS-27 - Misc lower notes - `partial*`**
-  - `plan_mode.approve` sets `c.planApproved` but nothing consults it (`open`).
+- **DS-27 - Misc lower notes - `fixed*`**
+  - `plan_mode.approve` marks the next turn as approved and resets after consumption (`fixed*`).
   - `access.verifyPassword` malformed record guard (`fixed*`).
   - `approval_guard` depends on chat cancel fix (`fixed*` via DS-05).

@@ -1,6 +1,6 @@
 # Android UI and native audit
 
-Scope: `app/app/src/main/java/com/yasha/pocketdesk/ui` and `native/pad/src/main.rs`. IDs are stable for review. No fixes applied yet.
+Scope: `app/app/src/main/java/com/yasha/pocketdesk/ui` and `native/pad/src/main.rs`. IDs are stable for review. Completed items are marked `fixed*`.
 
 ## High-confidence findings
 
@@ -8,10 +8,9 @@ Scope: `app/app/src/main/java/com/yasha/pocketdesk/ui` and `native/pad/src/main.
   - File: `ui/AacPlayer.kt:34-38`
   - Problem: poll timeout and bad ADTS/codec creation return and end decode thread forever.
   - Fix applied: decode loop retries polling/ADTS/codec/audio-track creation; transient errors rebuild after pause.
-- **AU-02 - Desktop audio cleanup destroys Deck PC-sound player - `partial*`**
-  - Files: `ui/DesktopScreen.kt:139-142`, `ui/DeckScreen.kt:158-175`
-  - Problem: shared `ws.audioSink` cleared unconditionally on dispose; desktop_stop removes audio listener while PcSpeaker stays on.
-  - Status: Desktop stores its own sink and only clears `ws.audioSink` when identity matches. Still open: PcSpeaker re-register after desktop_stop / single audio owner.
+- **AU-02 - Desktop audio cleanup destroys Deck PC-sound player - `fixed*`**
+  - Files: `ui/DesktopScreen.kt`, `ui/DeckScreen.kt`, `daemon/src/handlers/remote.js`
+  - Status: PcSpeaker tracks its sink identity and restores after desktop dispose; daemon desktop_stop keeps a pc_audio listener active.
 - **AU-03 - Files list stale closure never refreshes correctly - `fixed*`**
   - File: `ui/FilesScreen.kt:93, 112-124`
   - Problem: refresh closes over composition-time listing/hidden; re-browses old folder or none.
@@ -36,14 +35,12 @@ Scope: `app/app/src/main/java/com/yasha/pocketdesk/ui` and `native/pad/src/main.
   - File: `ui/ConnectScreen.kt:492`
   - Problem: new ServerEntry omits `wake`; pin/fallback kept after URL host change.
   - Fix applied: preserves wake; pin/fallback kept only when URL unchanged.
-- **AU-09 - Confined fold layout ignores usable width - `open`**
-  - Files: `ui/Layout.kt:55-57, 193-197`, `ui/DesktopScreen.kt:726`, `ui/SessionsScreen.kt:148`
-  - Problem: fillMaxSize with start padding spans hinge/right unusable area.
-  - Fix: constrain width to `start + width/listWidth` (as TerminalFrame does).
-- **AU-10 - Freebuff config/skill responses uncorrelated - `open`**
-  - File: `ui/FreebuffScreen.kt:43-55, 103, 136-166`
-  - Problem: overlapping requests can apply A's content to B's editor and save corrupt patch.
-  - Fix: tag responses with name/id and ignore stale ones.
+- **AU-09 - Confined fold layout ignores usable width - `fixed*`**
+  - Files: `ui/Layout.kt`, `ui/DesktopScreen.kt`, `ui/SessionsScreen.kt`
+  - Status: desktop/sessions confined content width is bounded to `start + usable width` like TerminalFrame.
+- **AU-10 - Freebuff config/skill responses uncorrelated - `fixed*`**
+  - Files: `ui/FreebuffScreen.kt`, `WsClient.kt`
+  - Status: responses carry name; dialogs accept only results matching their requested skill/config.
 - **AU-11 - Hardware keyboard focus lost after closing on-screen keyboard - `fixed*`**
   - Files: `ui/DesktopScreen.kt:259, 745`, `ui/DesktopKeyboard.kt:143`
   - Problem: focus held by hidden text field disappears when showKeys false.
@@ -56,6 +53,6 @@ Scope: `app/app/src/main/java/com/yasha/pocketdesk/ui` and `native/pad/src/main.
 ## Additional concrete issues
 
 - **AU-13 - SSH password/passphrase shown in clear text - `fixed*`** - `ui/SshScreen.kt:141, 251`; key passphrase and SecretDialog now use PasswordVisualTransformation.
-- **AU-14 - Per-card quick-action layout not shared - `open`** - `ui/ConnectScreen.kt:130-135`; stale card state can overwrite another card's changes; hoist layout state.
+- **AU-14 - Per-card quick-action layout not shared - `fixed*`** - `ui/ConnectScreen.kt`; layout is hoisted to ConnectScreen and shared across PC cards.
 - **AU-15 - Peer video sink can be cleared by stale view - `fixed*`** - `ui/PeerScreen.kt:184, 202-207`; sink identity guard, stale DisposableEffect clear removed, player/surface nulled on destroy.
-- **AU-16 - Native gamepad helper ignores plugin/wait errors and blocks all pads on one bad update - `open`** - `native/pad/src/main.rs:44-56`; handle plugin failure/report pad, avoid blocking stdin loop.
+- **AU-16 - Native gamepad helper ignores plugin/wait errors and blocks all pads on one bad update - `fixed*`** - `native/pad/src/main.rs`; reports plugin/wait failures per pad and retries updates without sleeping.

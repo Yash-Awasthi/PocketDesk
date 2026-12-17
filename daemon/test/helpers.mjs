@@ -116,6 +116,7 @@ export function startDaemon(port, cliPort, opts = {}) {
     });
     d.on("exit", (code) => reject(new Error(`daemon exited early (code ${code})`)));
   });
+  d._tmpHome = opts.home ? null : env.RH_HOME;
   children.push(d);
   return d;
 }
@@ -131,6 +132,12 @@ export async function teardown(tmp) {
     } catch {}
   }
   await new Promise((r) => setTimeout(r, 1200));
+  for (const c of children) {
+    if (!c._tmpHome) continue;
+    try {
+      fs.rmSync(c._tmpHome, { recursive: true, force: true });
+    } catch {}
+  }
   if (tmp) {
     try {
       fs.rmSync(tmp, { recursive: true, force: true });

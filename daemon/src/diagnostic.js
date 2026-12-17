@@ -62,7 +62,7 @@ function walk(value, secrets) {
   if (value && typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      if (secretKey(k)) continue; // the value is never inspected
+      if (secretKey(k) && typeof v !== "boolean") continue; // the value is never inspected
       out[k] = walk(v, secrets);
     }
     return out;

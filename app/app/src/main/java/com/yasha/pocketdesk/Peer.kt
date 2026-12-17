@@ -54,10 +54,16 @@ object Peer {
     @Volatile var videoSink: ((ByteArray) -> Unit)? = null
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var joinGen = 0L
     @Volatile private var host: Host? = null
     @Volatile private var join: Channel? = null
     /** The viewer of this phone's screen, while one is connected. */
     val hostChannel: Channel? get() = host?.channel
+
+    private fun ui(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block() else main.post(block)
+    }
 
     fun startHost(ctx: Context) {
         if (host != null) return
@@ -68,35 +74,43 @@ object Peer {
         val peerWasViewing = host?.channel != null
         host?.close()
         host = null
-        qr = null
-        viewer = null
+        ui { qr = null; viewer = null }
         if (peerWasViewing && PhoneShare.sharing) PhoneShare.stop(ctx)
     }
 
     /** Connects to the phone behind [text], a scanned pocketdesk://peer QR: Wi-Fi first, then iroh. */
     fun connect(text: String) {
-        val o = parse(text) ?: run { status = "Not a PocketDesk phone QR"; return }
+        val o = parse(text) ?: run { ui { status = "Not a PocketDesk phone QR" }; return }
         join?.close()
-        status = "Connecting to ${o.name}…"
+        val gen = ++joinGen
+        ui { status = "Connecting to ${o.name}…" }
         scope.launch {
-            val pipe = o.host?.let { h -> runCatching { tcp(h, o.port) }.getOrNull()?.also { via = "Wi-Fi" } }
-                ?: o.iroh?.let { t -> runCatching { iroh(t) }.getOrNull()?.also { via = "internet" } }
-            if (pipe == null) { status = "Could not reach that phone. Check both phones are online, then scan a new QR."; return@launch }
+            var how = ""
+            val pipe = o.host?.let { h -> runCatching { tcp(h, o.port) }.getOrNull()?.also { how = "Wi-Fi" } }
+                ?: o.iroh?.let { t -> runCatching { iroh(t) }.getOrNull()?.also { how = "internet" } }
+            if (gen != joinGen) { pipe?.close(); return@launch }
+            if (pipe == null) { ui { status = "Could not reach that phone. Check both phones are online, then scan a new QR." }; return@launch }
+            ui { via = how }
             lateinit var ch: Channel
             ch = Channel(pipe, o.key, isHost = false, onText = ::onHostMessage, onVideo = { videoSink?.invoke(it) }, onClose = {
-                if (join === ch) { join = null; remote = null; status = "Disconnected" }
+                ui {
+                    if (join === ch) { join = null; remote = null; status = "Disconnected" }
+                }
             })
-            join = ch
+            synchronized(this@Peer) {
+                if (gen != joinGen) { ch.close(); return@launch }
+                join = ch
+            }
             ch.sendText(buildJsonObject { put("type", "hello"); put("name", Build.MODEL) })
-            status = "Waiting for ${o.name} to allow screen sharing…"
+            ui { status = "Waiting for ${o.name} to allow screen sharing…" }
         }
     }
 
     fun disconnect() {
+        joinGen++
         join?.close()
         join = null
-        remote = null
-        status = ""
+        ui { remote = null; status = "" }
     }
 
     /** Input for the shown phone, as ControlService takes it (tap, press, swipe, key, text). */
@@ -107,10 +121,10 @@ object Peer {
         when ((m["type"] as? JsonPrimitive)?.content) {
             "started" -> {
                 fun i(k: String) = (m[k] as? JsonPrimitive)?.intOrNull ?: 0
-                remote = Triple(i("w"), i("h"), (m["control"] as? JsonPrimitive)?.content == "true")
-                status = ""
+                val r = Triple(i("w"), i("h"), (m["control"] as? JsonPrimitive)?.content == "true")
+                ui { remote = r; status = "" }
             }
-            "stopped" -> { remote = null; status = "The other phone stopped sharing" }
+            "stopped" -> ui { remote = null; status = "The other phone stopped sharing" }
         }
     }
 
@@ -119,7 +133,6 @@ object Peer {
         hostChannel?.sendText(buildJsonObject { put("type", "started"); put("w", w); put("h", h); put("control", control) })
     }
     fun announceStop() { hostChannel?.sendText(buildJsonObject { put("type", "stopped") }) }
-
     private class Target(val host: String?, val port: Int, val iroh: String?, val key: ByteArray, val name: String)
 
     private val B64 = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
@@ -170,15 +183,25 @@ object Peer {
 
     private suspend fun iroh(ticket: String): Pipe {
         val addr = EndpointTicket.fromString(ticket).endpointAddr()
-        val c = withTimeout(15_000) { IrohLink.Node.endpoint(addr.relayUrl()).connect(addr, IrohLink.ALPN) }
-        return irohPipe(c, c.openBi())
+        val lease = IrohLink.Node.acquire(addr.relayUrl())
+        return try {
+            val c = withTimeout(15_000) { lease.endpoint.connect(addr, IrohLink.ALPN) }
+            irohPipe(c, c.openBi(), lease)
+        } catch (t: Throwable) {
+            lease.release()
+            throw t
+        }
     }
 
     /**
      * Over iroh, video goes the way the PC link sends it: each keyframe opens a new one-way stream (config
      * first), its deltas follow, and the viewer drops a stream once a newer one starts.
      */
-    private fun irohPipe(c: computer.iroh.Connection, bi: computer.iroh.BiStream): Pipe {
+    private fun irohPipe(
+        c: computer.iroh.Connection,
+        bi: computer.iroh.BiStream,
+        lease: IrohLink.Node.Lease? = null,
+    ): Pipe {
         val recv = bi.recv()
         val send = bi.send()
         return object : Pipe {
@@ -220,7 +243,7 @@ object Peer {
                     }
                 }
             }
-            override fun close() { runCatching { c.close(0L, "bye".toByteArray()) }; scope.cancel() }
+            override fun close() { runCatching { c.close(0L, "bye".toByteArray()) }; scope.cancel(); lease?.release() }
         }
     }
 
@@ -229,25 +252,31 @@ object Peer {
         private val server = ServerSocket(0)
         private val hostScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
         @Volatile var channel: Channel? = null
+        @Volatile private var lease: IrohLink.Node.Lease? = null
 
         fun start() {
-            status = "Making the QR…"
+            Peer.ui { status = "Making the QR…" }
             hostScope.launch {
                 // The iroh address lets a phone on any network in; the Wi-Fi one is faster when it is near.
-                val ep = runCatching { IrohLink.Node.endpoint(null) }.getOrNull()
+                val epLease = runCatching { IrohLink.Node.acquire(null) }.getOrNull()
+                lease = epLease
+                val ep = epLease?.endpoint
                 val ticket = ep?.let { e ->
                     runCatching { withTimeout(4000) { while (e.addr().relayUrl() == null) kotlinx.coroutines.delay(200) } }
                     runCatching { EndpointTicket.fromAddr(e.addr()).toString() }.getOrNull()
                 }
                 val ip = lanAddress()
-                if (ip == null && ticket == null) { status = "This phone is offline"; return@launch }
+                if (ip == null && ticket == null) { Peer.ui { status = "This phone is offline" }; return@launch }
                 val json = buildJsonObject {
                     if (ip != null) { put("h", ip); put("p", server.localPort.toString()) }
                     if (ticket != null) put("i", ticket)
                     put("k", Base64.encodeToString(key, B64)); put("n", Build.MODEL)
                 }
-                qr = "pocketdesk://peer#" + Base64.encodeToString(json.toString().toByteArray(), B64)
-                status = "Scan this from PocketDesk on the other phone (Phone to phone › Scan). Any network works."
+                val link = "pocketdesk://peer#" + Base64.encodeToString(json.toString().toByteArray(), B64)
+                Peer.ui {
+                    qr = link
+                    status = "Scan this from PocketDesk on the other phone (Phone to phone › Scan). Any network works."
+                }
                 if (ep != null) hostScope.launch {
                     while (true) {
                         val inc = runCatching { ep.acceptNext() }.getOrNull() ?: break
@@ -275,10 +304,13 @@ object Peer {
                 when ((m["type"] as? JsonPrimitive)?.content) {
                     "hello" -> if (!hello) {
                         hello = true
-                        viewer = (m["name"] as? JsonPrimitive)?.content ?: "A phone"
-                        via = how
-                        status = "$viewer is connected over $how"
-                        if (PhoneShare.sharing) PhoneShare.service?.announce() else PhoneShare.ask(app)
+                        val name = (m["name"] as? JsonPrimitive)?.content ?: "A phone"
+                        Peer.ui {
+                            viewer = name
+                            via = how
+                            status = "$name is connected over $how"
+                            if (PhoneShare.sharing) PhoneShare.service?.announce() else PhoneShare.ask(app)
+                        }
                     }
                     "phone_input" -> if (hello) ControlService.instance?.input(m)
                     "keyframe" -> if (hello) PhoneShare.service?.keyframe()
@@ -286,9 +318,11 @@ object Peer {
             }, onVideo = {}, onClose = {
                 if (channel === ch) {
                     channel = null
-                    viewer = null
-                    status = "Scan this from PocketDesk on the other phone (Phone to phone › Scan). Any network works."
-                    if (PhoneShare.sharing) PhoneShare.stop(app)
+                    Peer.ui {
+                        viewer = null
+                        status = "Scan this from PocketDesk on the other phone (Phone to phone › Scan). Any network works."
+                        if (PhoneShare.sharing) PhoneShare.stop(app)
+                    }
                 }
             })
             channel = ch
@@ -300,6 +334,8 @@ object Peer {
             runCatching { server.close() }
             channel?.close()
             channel = null
+            lease?.release()
+            lease = null
             hostScope.cancel()
         }
     }
@@ -318,7 +354,8 @@ object Peer {
         @Volatile private var lastControl = 0L
         private val io = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
         val backlog = AtomicLong(0)
-        @Volatile private var closed = false
+        private val closedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val closed: Boolean get() = closedFlag.get()
 
         init {
             io.launch { try { readLoop() } catch (_: Throwable) {} finally { close() } }
@@ -386,8 +423,7 @@ object Peer {
         }
 
         fun close() {
-            if (closed) return
-            closed = true
+            if (!closedFlag.compareAndSet(false, true)) return
             queue.close()
             videoQueue.close()
             pipe.close()

@@ -126,12 +126,18 @@ internal fun QuickActionsGrid(
     store: QuickActionsStore,
     enabled: Boolean,
     onAction: (QuickAction, ServerEntry) -> Unit,
+    externalLayout: QuickActionsLayout? = null,
+    onLayoutChange: ((QuickActionsLayout) -> Unit)? = null,
 ) {
-    var layout by remember(store) { mutableStateOf(store.load()) }
+    var local by remember(store) { mutableStateOf(store.load()) }
+    val layout = externalLayout ?: local
     var editing by remember { mutableStateOf(false) }
     fun update(next: QuickActionsLayout) {
-        layout = next
-        store.save(next)
+        if (onLayoutChange != null) onLayoutChange(next)
+        else {
+            local = next
+            store.save(next)
+        }
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
@@ -200,6 +206,7 @@ fun ConnectScreen(
     val book = remember { ServerBook(ctx) }
     val prefs = remember { ctx.getSharedPreferences("pocketdesk", android.content.Context.MODE_PRIVATE) }
     val quickStore = remember(prefs) { QuickActionsStore(prefs) }
+    var quickLayout by remember(prefs) { mutableStateOf(quickStore.load()) }
     var pendingQuick by remember { mutableStateOf<Pair<ServerEntry, QuickAction>?>(null) }
     var servers by remember { mutableStateOf(book.load()) }
     var editing by remember { mutableStateOf<ServerEntry?>(null) }
@@ -218,9 +225,8 @@ fun ConnectScreen(
         pendingConnect = null
     }
 
-    fun persist(list: List<ServerEntry>) {
-        servers = list
-        book.save(list)
+    fun persist(change: (List<ServerEntry>) -> List<ServerEntry>) {
+        servers = book.update(change)
     }
 
     fun startConnect(entry: ServerEntry, quick: QuickAction? = null) {
@@ -259,7 +265,7 @@ fun ConnectScreen(
     androidx.compose.runtime.LaunchedEffect(ws.status) {
         if (ws.status == Status.Connected) {
             val w = ws.wakeInfo
-            if (w != null) persist(servers.map { if (it.url == ws.serverUrl && it.wake != w) it.copy(wake = w) else it })
+            if (w != null) persist { list -> list.map { if (it.url == ws.serverUrl && it.wake != w) it.copy(wake = w) else it } }
             val quick = pendingQuick
             pendingQuick = null
             if (quick != null) onQuickAction(quick.second, quick.first) else onConnected()
@@ -292,10 +298,7 @@ fun ConnectScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val updated = servers.map {
-                        if (it.url == ws.activeUrl) it.copy(pinnedFingerprint = fp) else it
-                    }
-                    persist(updated)
+                    persist { list -> list.map { if (it.url == ws.activeUrl) it.copy(pinnedFingerprint = fp) else it } }
                     ws.resolveTrust(true)
                     trustFp = null
                 }) { Text("Trust and connect") }
@@ -329,7 +332,7 @@ fun ConnectScreen(
             confirmButton = {
                 TextButton(onClick = {
                     val urls = pairing.map { it.url }.toSet()
-                    persist(servers.filter { it.url !in urls } + pairing)
+                    persist { list -> list.filter { it.url !in urls } + pairing }
                     Link.pendingPair = emptyList()
                     startConnect(pairing.first())
                 }) { Text("Pair and connect") }
@@ -403,6 +406,11 @@ fun ConnectScreen(
                                 store = quickStore,
                                 enabled = ws.status == Status.Disconnected,
                                 onAction = { action, target -> startConnect(target, action) },
+                                externalLayout = quickLayout,
+                                onLayoutChange = { next ->
+                                    quickLayout = next
+                                    quickStore.save(next)
+                                },
                             )
                         }
                     }
@@ -432,7 +440,7 @@ fun ConnectScreen(
                     "To use it again, pair from the QR code on the PC.")
             },
             confirmButton = {
-                TextButton(onClick = { persist(servers - s); deleting = null }) {
+                TextButton(onClick = { persist { list -> list - s }; deleting = null }) {
                     Text("Remove", color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -445,7 +453,8 @@ fun ConnectScreen(
         ServerFormDialog(
             initial = editing,
             onSave = { entry ->
-                persist(if (editing != null) servers.map { if (it == editing) entry else it } else servers + entry)
+                val old = editing
+                persist { list -> if (old != null) list.map { if (it == old) entry else it } else list + entry }
                 adding = false
                 editing = null
             },

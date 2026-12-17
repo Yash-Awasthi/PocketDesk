@@ -23,6 +23,7 @@ function packet() {
 
 // A (possibly compressed) name at off: [name, next offset].
 function readName(buf, off) {
+  if (off < 0 || off >= buf.length) throw new Error("bad name offset");
   const labels = [];
   let next = -1;
   for (let guard = 0; guard < 64 && off < buf.length; guard++) {
@@ -32,10 +33,12 @@ function readName(buf, off) {
       break;
     }
     if ((len & 0xc0) === 0xc0) {
+      if (off + 1 >= buf.length) throw new Error("truncated name pointer");
       if (next < 0) next = off + 2;
       off = ((len & 0x3f) << 8) | buf[off + 1];
       continue;
     }
+    if (off + 1 + len > buf.length) throw new Error("truncated label");
     labels.push(buf.toString("utf8", off + 1, off + 1 + len));
     off += 1 + len;
   }
@@ -44,15 +47,22 @@ function readName(buf, off) {
 
 // Every record in a response: [{name, type, data, rdata offset}].
 function records(buf) {
+  if (!buf || buf.length < 12) return [];
   const out = [];
   const qd = buf.readUInt16BE(4);
   const total = buf.readUInt16BE(6) + buf.readUInt16BE(8) + buf.readUInt16BE(10);
   let off = 12;
-  for (let i = 0; i < qd; i++) off = readName(buf, off)[1] + 4;
+  for (let i = 0; i < qd; i++) {
+    const next = readName(buf, off)[1] + 4;
+    if (next > buf.length) return out;
+    off = next;
+  }
   for (let i = 0; i < total && off + 10 <= buf.length; i++) {
     const [name, o] = readName(buf, off);
+    if (o + 10 > buf.length) break;
     const type = buf.readUInt16BE(o);
     const len = buf.readUInt16BE(o + 8);
+    if (o + 10 + len > buf.length) break;
     out.push({ name, type, ttl: buf.readUInt32BE(o + 4), at: o + 10, len });
     off = o + 10 + len;
   }
@@ -62,33 +72,39 @@ function records(buf) {
 const pick = (list, from) => (!list || list.includes(from) ? from : list[0]);
 
 function parse(buf, from, found) {
-  let recs;
   try {
-    recs = records(buf);
+    const recs = records(buf);
+    const srv = new Map(); // instance -> {port, host, ttl}
+    const ptr = []; // [service type, instance]
+    const addr = new Map(); // host -> [IPv4]
+    for (const r of recs) {
+      if (r.type === 12) {
+        if (r.at >= buf.length) continue;
+        ptr.push([r.name, readName(buf, r.at)[0]]);
+      } else if (r.type === 33) {
+        if (r.len < 6 || r.at + 6 > buf.length) continue;
+        srv.set(r.name, {
+          port: buf.readUInt16BE(r.at + 4),
+          host: readName(buf, r.at + 6)[0],
+          ttl: r.ttl,
+        });
+      } else if (r.type === 1 && r.len === 4 && r.at + 4 <= buf.length)
+        addr.set(r.name, [...(addr.get(r.name) || []), [...buf.subarray(r.at, r.at + 4)].join(".")]);
+    }
+    for (const [name, s] of srv) {
+      const service = (ptr.find((p) => p[1] === name) || [])[0] || name.split(".").slice(1).join(".");
+      const type = TYPES[service];
+      if (!type || (!s.port && s.ttl)) continue;
+      found.set(`${type} ${name}`, {
+        name: name.split(".")[0],
+        type,
+        address: pick(addr.get(s.host), from),
+        port: s.port,
+        ttl: s.ttl,
+      });
+    }
   } catch {
-    return;
-  }
-  const srv = new Map(); // instance -> {port, host, ttl}
-  const ptr = []; // [service type, instance]
-  const addr = new Map(); // host -> [IPv4]
-  for (const r of recs) {
-    if (r.type === 12) ptr.push([r.name, readName(buf, r.at)[0]]);
-    else if (r.type === 33)
-      srv.set(r.name, { port: buf.readUInt16BE(r.at + 4), host: readName(buf, r.at + 6)[0], ttl: r.ttl });
-    else if (r.type === 1 && r.len === 4)
-      addr.set(r.name, [...(addr.get(r.name) || []), [...buf.subarray(r.at, r.at + 4)].join(".")]);
-  }
-  for (const [name, s] of srv) {
-    const service = (ptr.find((p) => p[1] === name) || [])[0] || name.split(".").slice(1).join(".");
-    const type = TYPES[service];
-    if (!type || (!s.port && s.ttl)) continue;
-    found.set(`${type} ${name}`, {
-      name: name.split(".")[0],
-      type,
-      address: pick(addr.get(s.host), from),
-      port: s.port,
-      ttl: s.ttl,
-    });
+    /* malformed or truncated mDNS packet: ignore it, never crash the daemon */
   }
 }
 

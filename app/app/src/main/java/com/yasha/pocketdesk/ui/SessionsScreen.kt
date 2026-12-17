@@ -145,7 +145,7 @@ fun SessionsScreen(
             }
         } else {
             LazyColumn(
-                Modifier.testTag("sessions.list").fillMaxSize().padding(start = layout.start).padding(16.dp),
+                Modifier.testTag("sessions.list").width(layout.start + layout.listWidth).fillMaxHeight().padding(start = layout.start).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item { Text("New session", style = MaterialTheme.typography.titleLarge) }

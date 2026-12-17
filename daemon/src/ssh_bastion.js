@@ -34,6 +34,7 @@ export class SSHBastion extends EventEmitter {
     this.server = null;
     this.port = null;
     this.authFailures = new Map();
+    this._clients = new Set();
   }
 
   /** Register a new user. */
@@ -219,7 +220,20 @@ export class SSHBastion extends EventEmitter {
 
   async stop() {
     if (!this.server) return { ok: false, reason: "not_running" };
-    for (const s of this.sessions.values()) s.client?.end();
+    for (const s of this.sessions.values()) {
+      for (const t of s.targets || []) {
+        try {
+          t.end();
+        } catch {}
+      }
+      s.client?.end();
+    }
+    for (const c of this._clients || []) {
+      try {
+        c.end();
+      } catch {}
+    }
+    this.server.closeAllConnections?.();
     await new Promise((resolve) => this.server.close(() => resolve()));
     this.server = null;
     this.emit("server:stopped", { port: this.port });
@@ -237,6 +251,8 @@ export class SSHBastion extends EventEmitter {
   _onClient(client, info) {
     let session = null;
     let route = null;
+    (this._clients ||= new Set()).add(client);
+    client.on("close", () => this._clients?.delete(client));
 
     const clientIp = info?.ip || "unknown";
     client.on("authentication", (ctx) => {
@@ -271,6 +287,15 @@ export class SSHBastion extends EventEmitter {
     client.on("ready", () => {
       client.on("session", (accept) => {
         const chan = accept();
+        if (!session) return chan.close?.();
+        session.openChannels = (session.openChannels || 0) + 1;
+        if (session.openChannels > 8) {
+          session.openChannels--;
+          return chan.close?.();
+        }
+        chan.once("close", () => {
+          session.openChannels = Math.max(0, (session.openChannels || 0) - 1);
+        });
         chan.once("exec", (acc, _rej, execInfo) => {
           session.commandCount++;
           this._proxy(session, route.host, acc(), (target, done) => target.exec(execInfo.command, done));
@@ -293,7 +318,22 @@ export class SSHBastion extends EventEmitter {
   /** Dial the target and pipe one channel through it, counting bytes. */
   _proxy(session, host, stream, open) {
     const target = new Client();
+    (session.targets ||= new Set()).add(target);
     session.client = target;
+    target.on("close", () => session.targets?.delete(target));
+    let privateKey;
+    try {
+      privateKey = host.credentials?.privateKeyPath
+        ? fs.readFileSync(host.credentials.privateKeyPath)
+        : undefined;
+    } catch (err) {
+      try {
+        stream.stderr.write(`bastion: ${err.message}`);
+        stream.exit(255);
+        stream.end();
+      } catch {}
+      return;
+    }
     target.on("ready", () => {
       open(target, (err, remote) => {
         if (err) {
@@ -327,22 +367,28 @@ export class SSHBastion extends EventEmitter {
         /* client gone */
       }
     });
-    target.connect({
-      host: host.hostname,
-      port: host.port,
-      username: host.username,
-      password: host.credentials?.password,
-      privateKey: host.credentials?.privateKeyPath
-        ? fs.readFileSync(host.credentials.privateKeyPath)
-        : undefined,
-      // The bastion is the trust anchor for its own hosts: it records the key
-      // it saw rather than refusing an unknown one on first contact.
-      hostVerifier: (key) => {
-        const fp = `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
-        host.hostKeyFingerprint ??= fp;
-        return host.hostKeyFingerprint === fp;
-      },
-    });
+    try {
+      target.connect({
+        host: host.hostname,
+        port: host.port,
+        username: host.username,
+        password: host.credentials?.password,
+        privateKey,
+        // The bastion is the trust anchor for its own hosts: it records the key
+        // it saw rather than refusing an unknown one on first contact.
+        hostVerifier: (key) => {
+          const fp = `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
+          host.hostKeyFingerprint ??= fp;
+          return host.hostKeyFingerprint === fp;
+        },
+      });
+    } catch (err) {
+      try {
+        stream.stderr.write(`bastion: ${err.message}`);
+        stream.exit(255);
+        stream.end();
+      } catch {}
+    }
   }
 
   listAccessRules() {

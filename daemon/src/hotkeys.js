@@ -78,6 +78,9 @@ export class Hotkeys extends EventEmitter {
         else if (m.op === "paste") this.emit("paste");
       }
     });
+    p.on("error", () => {
+      if (this.proc === p) this.proc = null;
+    });
     p.on("exit", () => {
       if (this.proc === p) this.proc = null;
     });

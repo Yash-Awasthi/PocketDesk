@@ -25,11 +25,20 @@ data class ServerEntry(
 class ServerBook(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("pocketdesk", Context.MODE_PRIVATE)
 
-    fun load(): List<ServerEntry> = decode(Vault.get(prefs, "servers"))
+    fun load(): List<ServerEntry> = synchronized(lock) { decode(Vault.get(prefs, "servers")) }
 
-    fun save(entries: List<ServerEntry>) = Vault.put(prefs, "servers", encode(entries))
+    fun save(entries: List<ServerEntry>) = synchronized(lock) { Vault.put(prefs, "servers", encode(entries)) }
+
+    /** Serialized read-modify-write so a welcome update and a UI edit cannot overwrite each other. */
+    fun update(change: (List<ServerEntry>) -> List<ServerEntry>): List<ServerEntry> = synchronized(lock) {
+        val next = change(decode(Vault.get(prefs, "servers")))
+        Vault.put(prefs, "servers", encode(next))
+        next
+    }
 
     companion object {
+        private val lock = Any()
+
         fun decode(raw: String?): List<ServerEntry> {
             if (raw == null) return emptyList()
             val arr = runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()

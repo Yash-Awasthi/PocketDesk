@@ -201,7 +201,7 @@ export class Clippy {
           "-ExecutionPolicy",
           "Bypass",
           "-Command",
-          `Start-Process -FilePath '${CLIPPY_EXE.replace(/'/g, "''")}' -ArgumentList '--install','--dir','${dir.replace(/'/g, "''")}' -Verb runas -Wait`,
+          `Start-Process -FilePath '${CLIPPY_EXE.replace(/'/g, "''")}' -ArgumentList '--install','--dir','"${dir.replace(/'/g, "''")}"' -Verb runas -Wait`,
         ],
         { encoding: "utf8", windowsHide: true },
       );
@@ -276,9 +276,10 @@ export class Clippy {
       // Size as well as mtime: two captures inside one filesystem timestamp tick still differ.
       const stamp = `${st.mtimeMs}:${st.size}`;
       if (stamp === this._lastCapture) return;
-      this._lastCapture = stamp;
       const cap = readJson(capFile);
-      if (cap && (cap.text || cap.typed) && this.onCopy) {
+      if (!cap) return;
+      this._lastCapture = stamp;
+      if ((cap.text || cap.typed) && this.onCopy) {
         try {
           this.onCopy({
             window: cap.window || "",

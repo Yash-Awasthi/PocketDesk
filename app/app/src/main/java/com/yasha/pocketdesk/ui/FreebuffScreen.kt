@@ -51,8 +51,16 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
     // fb_status carries the account too; FreebuffAccounts asks for the saved accounts itself.
     fun load() { ws.fbStatus(); ws.fbSkillList(); ws.fbConfigList() }
     LaunchedEffect(Unit) { load() }
-    LaunchedEffect(Unit) { ws.skillContent.collect { skillContent = it } }
-    LaunchedEffect(Unit) { ws.configContent.collect { configContent = it } }
+    LaunchedEffect(Unit) {
+        ws.skillResult.collect { (name, content) ->
+            if (viewSkill?.name == name) skillContent = content
+        }
+    }
+    LaunchedEffect(Unit) {
+        ws.configResult.collect { (name, content) ->
+            if (editConfig?.name == name) configContent = content
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(16.dp),

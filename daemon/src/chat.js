@@ -115,6 +115,18 @@ export function summary() {
   }));
 }
 
+export function clearHistory(id) {
+  const c = chats.get(id);
+  if (!c) return false;
+  c.transcript = [];
+  try {
+    ensureHistoryDir();
+    fs.rmSync(path.join(HISTORY_DIR, `${c.created}-${c.id}.json`), { force: true });
+  } catch {}
+  push(c, { type: "chatcleared", id: c.id });
+  return true;
+}
+
 function lastAssistantPreview(c) {
   for (let i = c.transcript.length - 1; i >= 0; i--) {
     const it = c.transcript[i];
@@ -288,6 +300,10 @@ export function sendUserMessage(c, rawText, once = {}) {
     mentionReport = ex.mentions;
   } catch {}
   if (!text.trim() || isBusy(c)) return false;
+  if (c.planApproved) {
+    c.planApproved = false;
+    text = `[Plan approved by the user; proceed with implementation.]\n\n${text}`;
+  }
   c.transcript.push({ role: "user", text });
   push(c, { type: "chatuser", id: c.id, text });
   if (mentionReport?.length) push(c, { type: "chatmentions", id: c.id, mentions: mentionReport });

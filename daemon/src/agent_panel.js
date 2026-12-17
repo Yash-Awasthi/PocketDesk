@@ -141,7 +141,8 @@ export function panel(agent) {
 
 // Settings files hold login tokens and API keys (Claude Code keeps CLAUDE_CODE_OAUTH_TOKEN in
 // settings.json): they are masked before a file leaves the PC and put back when it is saved.
-const SECRET = /(token|secret|passw(or)?d|api[_-]?key|private[_-]?key|credential)/i;
+const SECRET =
+  /(token|secret|passw(or)?d|api[_-]?key|private[_-]?key|credential|authorization|cookie|bearer|access[_-]?key|session[_-]?key)/i;
 export const MASK = "•••• hidden on the PC";
 
 function maskJson(v, key = "") {

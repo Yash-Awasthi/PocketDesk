@@ -28,6 +28,7 @@ import * as scheduler from "./scheduler.js";
 import * as approvalGuard from "./approval_guard.js";
 import * as statsUsage from "./stats_usage.js";
 import * as devices from "./devices.js";
+import * as timeline from "./timeline.js";
 import { currentPolicy, refusalFor } from "./policy.js";
 import { EVENT_IDS, logEvent } from "./eventlog.js";
 import * as totp from "./totp.js";
@@ -529,93 +530,101 @@ export function start(config, { onTokenRotated } = {}) {
         return;
       }
       if (!msg || typeof msg !== "object") return;
+      if (!ws._authed && !ws._helloSent) {
+        if (msg.type !== "hello") return ws.close(4003, "hello first");
+        ws._helloSent = true;
+      }
       // Nothing but a hello is answered before auth, so the socket is not kept open to feed plugins and logs.
-      if (!ws._authed && msg.type !== "hello") return ws.close(4003, "hello first");
-      // Plugin hook: onMessage (may block or modify)
-      plugins
-        .callHook("onMessage", ws, msg)
-        .then(({ blocked, msg: next }) => {
-          if (blocked) return;
-          if (next && typeof next === "object") msg = next;
-          if (!ws._authed) {
-            const auth = authenticate(msg, clientIp);
-            if (auth?.blocked) {
-              ws.close(4029, "too many attempts");
-              return;
-            }
-            if (auth?.totpRequired) {
-              if (auth.failed) pairing_budget.fail(clientIp);
-              ws.close(4011, "two-factor code required");
-              return;
-            }
-            if (auth?.passwordRequired) {
-              if (auth.failed) pairing_budget.fail(clientIp);
-              ws.close(4012, "connection password required");
-              return;
-            }
-            if (auth) {
-              // A hello that names a protocol version must name ours. Absent is an older app,
-              // which is still welcome so an update on one side never locks the other out.
-              if (msg.protocolVersion !== undefined && msg.protocolVersion !== PROTOCOL_VERSION) {
-                const found = msg.protocolVersion;
-                send(ws, { type: "protocol_mismatch", expected: PROTOCOL_VERSION, found });
-                logEvent(
-                  EVENT_IDS.refused,
-                  `protocol version mismatch: expected ${PROTOCOL_VERSION}, found ${JSON.stringify(found)}`,
+      // Plugin hook: onMessage (may block or modify); queued per socket so a pipelined message cannot
+      // overtake the hello authentication that is still running.
+      const run = () =>
+        plugins
+          .callHook("onMessage", ws, msg)
+          .then(({ blocked, msg: next }) => {
+            if (blocked) return;
+            if (next && typeof next === "object") msg = next;
+            if (!ws._authed) {
+              if (msg.type !== "hello") return ws.close(4003, "hello first");
+              const auth = authenticate(msg, clientIp);
+              if (auth?.blocked) {
+                ws.close(4029, "too many attempts");
+                return;
+              }
+              if (auth?.totpRequired) {
+                if (auth.failed) pairing_budget.fail(clientIp);
+                ws.close(4011, "two-factor code required");
+                return;
+              }
+              if (auth?.passwordRequired) {
+                if (auth.failed) pairing_budget.fail(clientIp);
+                ws.close(4012, "connection password required");
+                return;
+              }
+              if (auth) {
+                // A hello that names a protocol version must name ours. Absent is an older app,
+                // which is still welcome so an update on one side never locks the other out.
+                if (msg.protocolVersion !== undefined && msg.protocolVersion !== PROTOCOL_VERSION) {
+                  const found = msg.protocolVersion;
+                  send(ws, { type: "protocol_mismatch", expected: PROTOCOL_VERSION, found });
+                  logEvent(
+                    EVENT_IDS.refused,
+                    `protocol version mismatch: expected ${PROTOCOL_VERSION}, found ${JSON.stringify(found)}`,
+                  );
+                  plugins.callHook("onRefused", ws, {
+                    type: "hello",
+                    key: "protocol_version",
+                    message: "protocol version mismatch",
+                  });
+                  ws.close(PROTOCOL_MISMATCH_CLOSE, "protocol version mismatch");
+                  return;
+                }
+                pairing_budget.succeed(clientIp);
+                // Checked before welcome(), which would re-issue a pairing device's token.
+                if (ws._irohId && !devices.claimEndpoint(auth.id, ws._irohId)) {
+                  ws.close(4003, "device key mismatch");
+                  return;
+                }
+                const hi = welcome(auth, msg, clientIp, transport);
+                if (ws._irohId) devices.claimEndpoint(auth.id, ws._irohId);
+                const peerCaps = new Set(
+                  Array.isArray(msg.caps) ? msg.caps.filter((c) => typeof c === "string") : [],
                 );
-                plugins.callHook("onRefused", ws, {
-                  type: "hello",
-                  key: "protocol_version",
-                  message: "protocol version mismatch",
-                });
-                ws.close(PROTOCOL_MISMATCH_CLOSE, "protocol version mismatch");
-                return;
+                ws._caps = new Set(CAPS.filter((c) => peerCaps.has(c)));
+                ws._authed = true;
+                clearTimeout(timer);
+                ws._clientId = auth.id;
+                ws._android = msg.platform === "android";
+                ws._platform = typeof msg.platform === "string" ? msg.platform : "";
+                ws._name = typeof msg.name === "string" ? msg.name.slice(0, 80) : null;
+                send(ws, hi);
+                // The console token opens a SYSTEM daemon: once a phone holds its own token, the
+                // master token (on screen, in a QR photo, in browser history) stops working.
+                if (CONSOLE && auth.pairing) rotateToken();
+                // Bind the socket to the credential generation it proved. Stamped after welcome(), which may
+                // issue a device token, and after a pairing rotation so a socket is not killed by its own pairing.
+                ws._authMaster = Boolean(auth.master);
+                ws._authVersion = auth.master ? tokenVersion : devices.credVersion(auth.id);
+              } else {
+                pairing_budget.fail(clientIp);
+                ws.close(4003, "bad token");
               }
-              pairing_budget.succeed(clientIp);
-              // Checked before welcome(), which would re-issue a pairing device's token.
-              if (ws._irohId && !devices.claimEndpoint(auth.id, ws._irohId)) {
-                ws.close(4003, "device key mismatch");
-                return;
-              }
-              const hi = welcome(auth, msg, clientIp, transport);
-              if (ws._irohId) devices.claimEndpoint(auth.id, ws._irohId);
-              const peerCaps = new Set(
-                Array.isArray(msg.caps) ? msg.caps.filter((c) => typeof c === "string") : [],
-              );
-              ws._caps = new Set(CAPS.filter((c) => peerCaps.has(c)));
-              ws._authed = true;
-              clearTimeout(timer);
-              ws._clientId = auth.id;
-              ws._android = msg.platform === "android";
-              ws._platform = typeof msg.platform === "string" ? msg.platform : "";
-              ws._name = typeof msg.name === "string" ? msg.name.slice(0, 80) : null;
-              send(ws, hi);
-              // The console token opens a SYSTEM daemon: once a phone holds its own token, the
-              // master token (on screen, in a QR photo, in browser history) stops working.
-              if (CONSOLE && auth.pairing) rotateToken();
-              // Bind the socket to the credential generation it proved. Stamped after welcome(), which may
-              // issue a device token, and after a pairing rotation so a socket is not killed by its own pairing.
-              ws._authMaster = Boolean(auth.master);
-              ws._authVersion = auth.master ? tokenVersion : devices.credVersion(auth.id);
-            } else {
-              pairing_budget.fail(clientIp);
-              ws.close(4003, "bad token");
+              return;
             }
-            return;
-          }
-          // A rotated or revoked credential stops working on this very message, not at the next hello.
-          if (stale(ws)) return ws.close(4003, "token rotated");
-          // F1: any throw inside a handler becomes an unhandled rejection and
-          // kills the daemon on modern Node — surface it to the client instead.
-          handle(ws, msg).catch((e) => {
-            const message = e?.message || String(e);
-            recordLastError("daemon", message);
-            try {
-              send(ws, { type: "error", message: `handler error: ${message}` });
-            } catch {}
-          });
-        })
-        .catch(() => {});
+            // A rotated or revoked credential stops working on this very message, not at the next hello.
+            if (stale(ws)) return ws.close(4003, "token rotated");
+            // F1: any throw inside a handler becomes an unhandled rejection and
+            // kills the daemon on modern Node — surface it to the client instead.
+            handle(ws, msg).catch((e) => {
+              const message = e?.message || String(e);
+              recordLastError("daemon", message);
+              try {
+                send(ws, { type: "error", message: `handler error: ${message}` });
+              } catch {}
+            });
+          })
+          .catch(() => {});
+      const previous = ws._msgQueue || Promise.resolve();
+      ws._msgQueue = previous.then(run, run);
     });
   });
 
@@ -1235,6 +1244,7 @@ export function start(config, { onTokenRotated } = {}) {
     desktop.dispose();
     clippy.dispose();
     recorder.dispose();
+    timeline.flush();
     devices.persist();
   });
 

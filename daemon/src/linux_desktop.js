@@ -164,7 +164,7 @@ export class LinuxDesktop {
 
   async type(text) {
     if (!this.xdotool) return { ok: false, error: "no_xdotool" };
-    return this._xdo(["type", "--clearmodifiers", String(text).slice(0, 512)]);
+    return this._xdo(["type", "--clearmodifiers", "--", String(text).slice(0, 512)]);
   }
 
   /** The pointer's X-screen position, or null; shape/visible are unknown to xdotool so stay fixed. */

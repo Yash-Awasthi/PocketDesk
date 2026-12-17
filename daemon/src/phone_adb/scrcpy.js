@@ -92,63 +92,69 @@ class Session extends EventEmitter {
   async start() {
     const { adb, serial, opts } = this;
     this.jar = await prepare(adb, serial, this.scid);
-    this.port = await adb.forward(serial, `scrcpy_${this.scid}`);
-    // Only what differs from the server's defaults (video, audio, control, cleanup, power_on,
-    // send_dummy_byte, clipboard_autosync and vd_destroy_content on; h264; audio from the output): some...
-    const args = [`scid=${this.scid}`, "tunnel_forward=true"];
-    if (!opts.video) args.push("video=false");
-    if (!opts.audio) args.push("audio=false");
-    else if (opts.audioCodec && opts.audioCodec !== "opus") args.push(`audio_codec=${opts.audioCodec}`);
-    if (!opts.control) args.push("control=false");
-    else if (!opts.clipboardAutosync) args.push("clipboard_autosync=false");
-    if (opts.video && opts.videoCodec && opts.videoCodec !== "h264")
-      args.push(`video_codec=${opts.videoCodec}`);
-    if (opts.video && opts.maxSize) args.push(`max_size=${opts.maxSize | 0}`);
-    if (opts.video && opts.maxFps) args.push(`max_fps=${opts.maxFps}`);
-    if (opts.video && opts.videoBitRate) args.push(`video_bit_rate=${opts.videoBitRate | 0}`);
-    if (opts.audio && opts.audioSource && opts.audioSource !== "output")
-      args.push(`audio_source=${opts.audioSource}`);
-    // An app's own display: no Android taskbar or status bar on it, only the app (the window has Back).
-    if (opts.newDisplay != null) args.push(`new_display=${opts.newDisplay}`, "vd_system_decorations=false");
-    if (opts.flex) args.push("flex_display=true");
-    if (opts.displayId != null) args.push(`display_id=${opts.displayId | 0}`);
-    if (opts.powerOn === false) args.push("power_on=false");
-    if (opts.stayAwake) args.push("stay_awake=true");
-    if (opts.keepActive) args.push("keep_active=true");
-    if (opts.videoSource && opts.videoSource !== "display") args.push(`video_source=${opts.videoSource}`);
-    if (opts.cameraFacing) args.push(`camera_facing=${opts.cameraFacing}`);
-    if (opts.cameraId != null) args.push(`camera_id=${opts.cameraId}`);
-    if (opts.cameraSize) args.push(`camera_size=${opts.cameraSize}`);
-    if (opts.cameraFps) args.push(`camera_fps=${opts.cameraFps | 0}`);
-    if (opts.cameraHighSpeed) args.push("camera_high_speed=true");
-    if (opts.cameraAspectRatio) args.push(`camera_ar=${opts.cameraAspectRatio}`);
-    if (opts.cameraTorch) args.push("camera_torch=true");
-    const cmd = `CLASSPATH=${this.jar} app_process / com.genymobile.scrcpy.Server ${VERSION} ${args.join(" ")}`;
-    this.proc = adb.spawnShell(serial, cmd);
-    const keep = (d) => {
-      for (const l of String(d).split("\n"))
-        if (l.trim()) {
-          this.log.push(l.trim());
-          if (this.log.length > 50) this.log.shift();
-          if (/ERROR|Exception/.test(l)) console.log(`[scrcpy ${this.scid}] ${l.trim()}`);
-        }
-    };
-    this.proc.stdout.on("data", keep);
-    this.proc.stderr.on("data", keep);
-    this.proc.on("exit", () => this._close("the screen helper stopped"));
+    try {
+      this.port = await adb.forward(serial, `scrcpy_${this.scid}`);
+      // Only what differs from the server's defaults (video, audio, control, cleanup, power_on,
+      // send_dummy_byte, clipboard_autosync and vd_destroy_content on; h264; audio from the output): some...
+      const args = [`scid=${this.scid}`, "tunnel_forward=true"];
+      if (!opts.video) args.push("video=false");
+      if (!opts.audio) args.push("audio=false");
+      else if (opts.audioCodec && opts.audioCodec !== "opus") args.push(`audio_codec=${opts.audioCodec}`);
+      if (!opts.control) args.push("control=false");
+      else if (!opts.clipboardAutosync) args.push("clipboard_autosync=false");
+      if (opts.video && opts.videoCodec && opts.videoCodec !== "h264")
+        args.push(`video_codec=${opts.videoCodec}`);
+      if (opts.video && opts.maxSize) args.push(`max_size=${opts.maxSize | 0}`);
+      if (opts.video && opts.maxFps) args.push(`max_fps=${opts.maxFps}`);
+      if (opts.video && opts.videoBitRate) args.push(`video_bit_rate=${opts.videoBitRate | 0}`);
+      if (opts.audio && opts.audioSource && opts.audioSource !== "output")
+        args.push(`audio_source=${opts.audioSource}`);
+      // An app's own display: no Android taskbar or status bar on it, only the app (the window has Back).
+      if (opts.newDisplay != null) args.push(`new_display=${opts.newDisplay}`, "vd_system_decorations=false");
+      if (opts.flex) args.push("flex_display=true");
+      if (opts.displayId != null) args.push(`display_id=${opts.displayId | 0}`);
+      if (opts.powerOn === false) args.push("power_on=false");
+      if (opts.stayAwake) args.push("stay_awake=true");
+      if (opts.keepActive) args.push("keep_active=true");
+      if (opts.videoSource && opts.videoSource !== "display") args.push(`video_source=${opts.videoSource}`);
+      if (opts.cameraFacing) args.push(`camera_facing=${opts.cameraFacing}`);
+      if (opts.cameraId != null) args.push(`camera_id=${opts.cameraId}`);
+      if (opts.cameraSize) args.push(`camera_size=${opts.cameraSize}`);
+      if (opts.cameraFps) args.push(`camera_fps=${opts.cameraFps | 0}`);
+      if (opts.cameraHighSpeed) args.push("camera_high_speed=true");
+      if (opts.cameraAspectRatio) args.push(`camera_ar=${opts.cameraAspectRatio}`);
+      if (opts.cameraTorch) args.push("camera_torch=true");
+      const cmd = `CLASSPATH=${this.jar} app_process / com.genymobile.scrcpy.Server ${VERSION} ${args.join(" ")}`;
+      this.proc = adb.spawnShell(serial, cmd);
+      this.proc.on("error", (e) => this._close(e.message));
+      const keep = (d) => {
+        for (const l of String(d).split("\n"))
+          if (l.trim()) {
+            this.log.push(l.trim());
+            if (this.log.length > 50) this.log.shift();
+            if (/ERROR|Exception/.test(l)) console.log(`[scrcpy ${this.scid}] ${l.trim()}`);
+          }
+      };
+      this.proc.stdout.on("data", keep);
+      this.proc.stderr.on("data", keep);
+      this.proc.on("exit", () => this._close("the screen helper stopped"));
 
-    const kinds = [opts.video && "video", opts.audio && "audio", opts.control && "control"].filter(Boolean);
-    let first = true;
-    for (const kind of kinds) {
-      const sock = first ? await this._connectFirst() : await this._connect();
-      first = false;
-      this.sockets.push(sock);
-      this[kind] = sock;
+      const kinds = [opts.video && "video", opts.audio && "audio", opts.control && "control"].filter(Boolean);
+      let first = true;
+      for (const kind of kinds) {
+        const sock = first ? await this._connectFirst() : await this._connect();
+        first = false;
+        this.sockets.push(sock);
+        this[kind] = sock;
+      }
+      if (this.closed) throw new Error(this.why || "closed");
+      for (const s of this.sockets) s.on("close", () => this._close("the connection closed"));
+      this._readStreams(kinds[0]);
+      this.emit("ready");
+    } catch (e) {
+      this._close(e.message);
+      throw e;
     }
-    if (this.closed) throw new Error(this.why || "closed");
-    for (const s of this.sockets) s.on("close", () => this._close("the connection closed"));
-    this._readStreams(kinds[0]);
-    this.emit("ready");
   }
 
   // adb accepts the forward before the server listens: retry until the dummy byte arrives.
@@ -198,6 +204,7 @@ class Session extends EventEmitter {
   _reader(sock) {
     let buf = Buffer.alloc(0);
     let want = null;
+    let closed = false;
     sock.on("data", (d) => {
       buf = buf.length ? Buffer.concat([buf, d]) : d;
       if (want && buf.length >= want.n) {
@@ -208,7 +215,14 @@ class Session extends EventEmitter {
         w.resolve(out);
       }
     });
-    sock.on("close", () => want && want.reject(new Error("closed")));
+    sock.on("close", () => {
+      closed = true;
+      if (want) {
+        const w = want;
+        want = null;
+        w.reject(new Error("closed"));
+      }
+    });
     sock.resume();
     return (n) =>
       new Promise((resolve, reject) => {
@@ -217,6 +231,7 @@ class Session extends EventEmitter {
           buf = buf.subarray(n);
           return resolve(out);
         }
+        if (closed) return reject(new Error("closed"));
         want = { n, resolve, reject };
       });
   }
@@ -488,7 +503,7 @@ class Session extends EventEmitter {
 
   // Discovers all available cameras and supported sizes on the phone.
   static async listCameras(adb, serial) {
-    const jar = await prepare(adb, serial, "list");
+    const jar = await prepare(adb, serial, "list-" + crypto.randomBytes(4).toString("hex"));
     const r = await adb.shell(
       serial,
       `CLASSPATH=${jar} app_process / com.genymobile.scrcpy.Server ${VERSION} list_cameras=true`,
@@ -500,7 +515,7 @@ class Session extends EventEmitter {
 
   // Launchable apps: scrcpy's list_apps prints " * Label   package" (system) or " - Label   package".
   static async listApps(adb, serial) {
-    const jar = await prepare(adb, serial, "list");
+    const jar = await prepare(adb, serial, "list-" + crypto.randomBytes(4).toString("hex"));
     const r = await adb.shell(
       serial,
       `CLASSPATH=${jar} app_process / com.genymobile.scrcpy.Server ${VERSION} list_apps=true`,

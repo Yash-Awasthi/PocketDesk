@@ -8,6 +8,7 @@ import http from "node:http";
 import https from "node:https";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { pipeline } from "node:stream/promises";
 import { configDir } from "../config.js";
 
 export const SCRCPY_VERSION = "5.0.1";
@@ -75,9 +76,7 @@ function download(url, to, hops = 5) {
           return reject(new Error(`download failed: HTTP ${res.statusCode}`));
         }
         const out = fs.createWriteStream(to);
-        res.pipe(out);
-        out.on("finish", () => out.close(resolve));
-        out.on("error", reject);
+        pipeline(res, out).then(resolve, reject);
       })
       .on("error", reject);
   });
@@ -106,10 +105,11 @@ let fetching = null;
 
 /** Both tools present, fetching what is missing; resolves to { adb, server }. */
 export function ensureTools(deps = {}) {
+  if (fetching) return fetching;
   const fetchVerified = deps.downloadVerified || downloadVerified;
   const locate = deps.findAdb || findAdb;
   const unpack = deps.untar || untar;
-  return (fetching ||= (async () => {
+  const run = (async () => {
     fs.mkdirSync(TOOLS, { recursive: true });
     let adb = locate();
     if (!adb) {
@@ -130,7 +130,15 @@ export function ensureTools(deps = {}) {
     const server = serverPath();
     if (!fs.existsSync(server)) await fetchVerified(SCRCPY_URL, server, SCRCPY_SHA256);
     return { adb, server };
-  })().finally(() => {
-    fetching = null;
-  }));
+  })();
+  fetching = run;
+  run.then(
+    () => {
+      if (fetching === run) fetching = null;
+    },
+    () => {
+      if (fetching === run) fetching = null;
+    },
+  );
+  return run;
 }

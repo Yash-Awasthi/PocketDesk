@@ -33,15 +33,27 @@ function prune() {
 }
 
 let saveTimer = null;
+function persist() {
+  try {
+    fs.mkdirSync(configDir, { recursive: true });
+    writeFileAtomic(FILE, items.map((e) => JSON.stringify(e)).join("\n") + "\n", { mode: 0o600 });
+  } catch {}
+}
+
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try {
-      fs.mkdirSync(configDir, { recursive: true });
-      writeFileAtomic(FILE, items.map((e) => JSON.stringify(e)).join("\n") + "\n", { mode: 0o600 });
-    } catch {}
+    saveTimer = null;
+    persist();
   }, 1000);
   saveTimer.unref?.();
+}
+
+export function flush() {
+  if (!items) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  persist();
 }
 
 /** kind: notif | call | sms | clip | file | shot | pcnotif; text is what a search matches. */
