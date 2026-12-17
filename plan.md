@@ -1,71 +1,64 @@
-# Clippy as an inherent PocketDesk component — plan
+# Clippy follow-up plan
 
-Status: implemented and verified (bundled recorder task registration, persisted dashboard toggle, fixed
-PocketDesk-owned data folder, caret-aware typed capture, delayed Ctrl+C clipboard capture, dashboard and
-Android toggle UI, installer/uninstaller cleanup; daemon suite 212 pass, Android debug/unit tests pass,
-SYSTEM install/start/stop and Ctrl+C clipboard delivery checked on Windows).
+Baseline: Clippy is bundled into PocketDesk and implemented in `1dcf102` (persisted enable/disable
+toggle, fixed `<configDir>/clippy` data folder, caret-aware typed capture, delayed Ctrl+C clipboard
+capture, installer/uninstaller lifecycle, web and Android toggle UI). The items below are the
+remaining non-test follow-ups/decisions; there is no blocker for a normal single-endpoint install.
 
-## Product intent
+## 1. Dual endpoint ownership (user daemon + SYSTEM console daemon)
 
-- Clippy is part of PocketDesk on Windows: installed with PocketDesk and removed by its uninstaller.
-  No separate "Install clippy" / "Uninstall clippy" module or button in the product UI.
-- The PC dashboard (and the phone's desktop menu) exposes one enable/disable toggle:
-  - on: ensure the internal task is current, start the recorder, persist `clippyEnabled: true`;
-  - off: stop the recorder, persist `clippyEnabled: false`.
-- Default is off. Daemon startup and reconnect reconcile the persisted setting with the recorder
-  (start when enabled, stop when disabled). Daemon shutdown stops the recorder; the next start
-  restores it when enabled.
-- One deterministic data directory, derived from PocketDesk's own home (`configDir`, i.e. `RH_HOME`
-  or `~/.pocketdesk`; console/SYSTEM installs use `<console home>/clippy`). No manual path picker,
-  no `clippy_dir.txt` source of truth, no `%LOCALAPPDATA%` fallback. Installers create the folder
-  and ACLs; the task receives `--dir <dir>`.
+Problem: both endpoints share one Windows scheduled task named `Clippy`, but each registered task
+uses its own bundled exe and data folder (`~/.pocketdesk/clippy` vs `ProgramData/PocketDesk/console/clippy`).
+Toggling from one dashboard can rewrite the task path out from under the other dashboard.
 
-## Recorder intent (must work end to end)
+Plan:
+- Pick one machine-wide owner for the recorder task and data folder when console mode is present.
+- Options: always prefer the protected console exe/data, or introduce one shared
+  `%ProgramData%\PocketDesk\clippy` data folder with ACLs for daemon read and task write.
+- Make install, `-Console`, daemon `ensureTask`, and both dashboards agree on that single target.
+- Acceptance: with both endpoints installed, toggling from either dashboard produces one stable task,
+  one live capture stream, and both status views show the same running/capture state.
 
-- Typing is recorded into a caret-aware buffer: characters insert at the cursor; Backspace removes
-  before it; Delete removes at it; Left/Right move the cursor; Home/End jump; Enter/Tab insert
-  newline/tab; Caps Lock, Shift and AltGr layout mapping are respected. Shift-selection is not
-  required; single-cursor navigation is.
-- When Ctrl+C is hit, the recorder captures the foreground window title, timestamp, the typed
-  buffer up to that point (cleared afterwards), and — after the foreground app has handled its own
-  Ctrl+C — the system clipboard text. The snapshot is written atomically to
-  `clippy_capture.json` and appended to `clippy_history.json`.
-- The daemon puts the captured body (`typed` when non-empty, otherwise `text`) onto the PC
-  clipboard so Ctrl+V pastes it anywhere, and broadcasts `clippy_copy` to control-capable viewers.
-  The dashboard/app "Paste" action puts the chosen capture on the PC clipboard and, when requested,
-  sends Ctrl+V to the active window. Ctrl+C still passes through to the foreground app.
-- Existing recorder controls stay: Ctrl+Shift+Q stops recording, Ctrl+Shift+X clears the buffer,
-  injected keys are ignored so PocketDesk's own paste is not recorded, and existing captures can be
-  read and pasted by timestamp.
+## 2. Forced daemon crash / kill leave-behind
 
-## Implementation steps
+Problem: graceful daemon shutdown stops `clippy.exe` (process exit handler), and the next daemon
+start reconciles the persisted toggle, but a forced kill/crash leaves the elevated keyboard hook
+running until that next start.
 
-1. **Plan/contract and config**: this file; add persisted `clippyEnabled` (default false) to
-   `config.js`.
-2. **Recorder (`daemon/clippy/clippy.cs`)**: caret-aware editing for typing, Backspace, Delete,
-   Left/Right, Home/End; keep delayed clipboard capture and all existing commands; rebuild
-   `clippy.exe`.
-3. **Bridge (`daemon/src/clippy.js`)**:
-   - single canonical `dir` passed from server (`<configDir>/clippy`), remove manual setDir/legacy
-     path lookups; migrate old capture/history files into the canonical folder when possible;
-   - `setEnabled` persists through callback, `syncOnStartup`, `status` returns
-     `running/enabled/dir/history`, internal `ensureTask`/`removeTask`, stop on dispose;
-   - keep `clippy_install` as compatibility ensure and `clippy_setdir` as a clear fixed-path error.
-4. **Server/handlers (`server.js`, `handlers/remote.js`, `policy.js`)**: wire config, startup
-   reconciliation, toggle handlers using start/stop semantics, keep view-only and policy gates.
-5. **Windows install/uninstall (`install.ps1`, `daemon/scripts/install-service.ps1`,
-   `uninstall.ps1`, `daemon/scripts/uninstall-service.ps1`)**: register/refresh the internal Clippy
-   task with the bundled exe and canonical data dir during install; stop/delete the task/process
-   and clean legacy and canonical data during uninstall (respecting the existing data-removal
-   choice).
-6. **PC dashboard + Android UI (`public/ui/pages.js`, `public/ui/extras.js`,
-   `DesktopScreen.kt`, `Protocol.kt`, `WsClient.kt`)**: single on/off toggle, status indicator, no
-   install button, no manual path field; keep capture list and copy/paste actions.
-7. **Tests and verification**:
-   - unit tests for deterministic path, enabled persistence/startup sync, no old replay, task
-     matching, caret editing (via reflection/harness where possible), migration;
-   - static installer checks for bundled task registration and uninstall cleanup;
-   - full daemon suite, daemon check/typecheck, Android build/unit tests, Rust checks;
-   - real Windows/elevated checks: bundled install registers task; toggle on/off works without a
-     separate install step; Ctrl+C capture/paste; typed editing; SYSTEM console install; uninstall
-     removes task, process and data.
+Plan:
+- Decide whether that short-lived orphan is acceptable.
+- If not, add a lightweight watchdog/liveness check in the recorder or daemon supervisor so it exits
+  when its owning PocketDesk daemon disappears; keep normal toggle/config reconciliation behavior.
+- Acceptance: kill the daemon process while Clippy is on, confirm the recorder exits or is restarted
+  exactly once according to the persisted enabled state.
+
+## 3. Uninstall data policy
+
+Current behavior: uninstall always stops the recorder and deletes the task/exe, but capture/history
+files (`clippy_capture.json` and `clippy_history.json`) are removed only with `-RemoveData` (root
+uninstaller) or `-Purge` (service uninstaller), matching the existing user-data choice.
+
+Decision needed:
+- If "uninstall fully" means Clippy captures/history must also always be deleted, remove the Clippy
+  data folders unconditionally in `uninstall.ps1` and `daemon/scripts/uninstall-service.ps1`.
+- Otherwise document that captures follow the existing keep/delete-data choice.
+
+## 4. Docs and legacy protocol cleanup
+
+- `README.md` still lists `clippy_setdir` in the protocol surface; the handler now only rejects it
+  because the folder is managed by PocketDesk.
+- `daemon/protocol-untested.txt` still lists `clippy_install` and `clippy_setdir`.
+- Decide whether to keep the compatibility shims (`clippy_install` ensures the task; `clippy_setdir`
+  returns a fixed-path error) for older clients or remove them in a later protocol cleanup.
+
+## 5. Confirm Ctrl+C paste behavior
+
+Current behavior:
+- Ctrl+C in the foreground app captures the window title, typed buffer, and delayed clipboard text,
+  then puts the captured body (`typed` when non-empty, otherwise `text`) onto the PC clipboard for
+  Ctrl+V. The dashboard/app Paste action puts a capture on the clipboard and sends Ctrl+V when asked.
+- Ctrl+C itself does not synthesize an immediate Ctrl+V.
+
+Decision needed:
+- If automatic Ctrl+V immediately after Ctrl+C is desired, add it explicitly; otherwise keep the
+  current "capture -> clipboard, Paste action sends Ctrl+V" behavior documented in the product intent.
