@@ -146,6 +146,18 @@ test("a uni stream tagged 0 is audio and does not replace the active GOP stream"
   await gop.writeAll(framed("gop2"));
   await waitFor(() => messages.includes("gop2"));
   assert.equal(client._progress.g, 1);
+
+  // An older GOP whose header arrives after a newer one must not replace it.
+  const newer = await conn.openUni();
+  await newer.writeAll([0, 0, 0, 3, ...framed("gop3")]);
+  await waitFor(() => messages.includes("gop3"));
+  const older = await conn.openUni();
+  await older.writeAll([0, 0, 0, 2, ...framed("stale")]);
+  await newer.writeAll(framed("gop3b"));
+  await waitFor(() => messages.includes("gop3b"));
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!messages.includes("stale"));
+  assert.equal(client._progress.g, 3);
   const closed = once(client, "close");
   client.close();
   await Promise.race([closed, timeout(5_000, "close")]);

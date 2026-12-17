@@ -133,6 +133,9 @@ async function main() {
     "negotiated audio opens one uni stream tagged 0",
     audioTag === 0 && a1.equals(Buffer.from([3, 1, 2])) && a2.equals(Buffer.from([3, 4, 5])),
   );
+  sock._audioDead = true;
+  sock.sendAudio(Buffer.from([6]));
+  check("a failed audio stream falls back to control", (await readMsg(bi.recv)).equals(Buffer.from([3, 6])));
   sock.sendVideo(0, pkt(9));
   sock.sendVideo(1, pkt(1));
   sock.sendVideo(2, pkt(2));
@@ -181,6 +184,16 @@ async function main() {
   check(
     "authenticated datagram reaches the message path",
     datagrams.at(-1)?.type === "desktop_mouse" && datagrams.at(-1)?.fx === 0.3,
+  );
+  conn.sendDatagram([
+    ...Buffer.from(JSON.stringify({ type: "desktop_mouse", fx: 0.5, fy: 0.5, click: "left" })),
+  ]);
+  conn.sendDatagram([...Buffer.from(JSON.stringify({ type: "desktop_mouse", wheel: -120 }))]);
+  conn.sendDatagram(datagram(0.4));
+  for (let i = 0; i < 20 && datagrams.at(-1)?.fx !== 0.4; i++) await new Promise((r) => setTimeout(r, 50));
+  check(
+    "only absolute pointer moves are taken from datagrams",
+    datagrams.at(-1)?.fx === 0.4 && !datagrams.some((d) => d.click || d.wheel),
   );
   sock.close();
 

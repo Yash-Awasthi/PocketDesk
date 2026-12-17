@@ -14,6 +14,7 @@ const LATE_MS = 1500;
 const MAX_MESSAGE = 8 << 20; // largest control message; checked before auth
 const READ_CHUNK = 64 << 10;
 const AUDIO_PRIO = 2 ** 31 - 2; // just below control and above every GOP stream
+const AUDIO_BACKLOG = 64 << 10; // a few seconds of AAC; older sound is dropped rather than played late
 const KIND_CONFIG = 0,
   KIND_KEY = 1;
 
@@ -124,8 +125,30 @@ function keepalive(io) {
   });
 }
 
+/**
+ * Only absolute pointer moves may arrive unreliably: a lost or reordered one is corrected by the next,
+ * while clicks, keys and relative moves must not be lost.
+ */
+function isPointerMove(buf) {
+  let m;
+  try {
+    m = JSON.parse(buf.toString());
+  } catch {
+    return false;
+  }
+  return (
+    m?.type === "desktop_mouse" &&
+    (typeof m.fx === "number" || typeof m.x === "number") &&
+    m.click == null &&
+    m.wheel == null &&
+    m.hwheel == null &&
+    m.press == null &&
+    m.button == null
+  );
+}
+
 /** Length-prefixed frames read in large chunks instead of one native read per field. */
-class FrameReader {
+export class FrameReader {
   constructor(recv, max = MAX_MESSAGE, chunk = READ_CHUNK) {
     this.recv = recv;
     this.max = max;
@@ -156,6 +179,12 @@ class FrameReader {
   async _readInto(out, offset, length) {
     let got = 0;
     while (got < length) {
+      // A keyframe larger than the buffer would take one read per chunk; read its tail in one call.
+      if (this.start === this.end && length - got >= this.buf.length) {
+        const rest = await this.recv.readExact(length - got);
+        out.set(rest, offset + got);
+        return;
+      }
       if (this.start === this.end && !(await this._fill())) throw new Error("stream ended mid-frame");
       const n = Math.min(this.end - this.start, length - got);
       this.buf.copy(out, offset + got, this.start, this.start + n);
@@ -307,6 +336,7 @@ export class IrohClient extends EventEmitter {
 
   async _videoLoop(conn) {
     let current = null;
+    let currentG = 0;
     for (;;) {
       const st = await conn.acceptUni();
       (async () => {
@@ -320,8 +350,14 @@ export class IrohClient extends EventEmitter {
             this.emit("message", m, true);
           }
         }
+        // Newer GOP streams have higher priority, so an older header can arrive second; it must not win.
+        if (g <= currentG) {
+          st.stop(0n).catch(() => {});
+          return;
+        }
         current?.stop(0n).catch(() => {});
         current = st;
+        currentG = g;
         let f = 0;
         this._progress = { g, f };
         for (;;) {
@@ -404,7 +440,8 @@ export class IrohSocket extends EventEmitter {
         return;
       }
       if (!this._authed || !this._caps?.has("input_datagram") || !d?.length) continue;
-      this.emit("message", Buffer.from(d));
+      const buf = Buffer.from(d);
+      if (isPointerMove(buf)) this.emit("message", buf);
     }
   }
 
@@ -532,13 +569,13 @@ export class IrohSocket extends EventEmitter {
     const pkt = Buffer.allocUnsafe(1 + adts.length);
     pkt[0] = 3;
     adts.copy(pkt, 1);
-    if (!this._caps?.has("audio_stream")) {
+    // A stream that failed to open or write falls back to control rather than going silent.
+    if (!this._caps?.has("audio_stream") || this._audioDead || this._audioWriter?.dead) {
       if (this._ctl.dead || this._ctl.queued > 1_000_000) return;
       this._ctl.write(frame(pkt));
       return;
     }
-    if (this._audioDead || this._audioWriter?.dead) return;
-    if ((this._audioWriter?.queued ?? 0) + this._audioQueued > 1_000_000) return;
+    if ((this._audioWriter?.queued ?? 0) + this._audioQueued > AUDIO_BACKLOG) return;
     this._audioQueued += pkt.length;
     this._audioQueue.push(pkt);
     this._openAudio();

@@ -304,7 +304,8 @@ class WsClient(
     @Volatile private var irohNetworkMoved = false
     /** Capabilities the PC listed in its welcome; features turn on only when both sides list them. */
     @Volatile private var serverCaps: Set<String> = emptySet()
-    @Volatile private var lastLinkActivity = System.currentTimeMillis()
+    /** The `t` of the last desktop_pong, so a ping sent after a network change can be matched. */
+    @Volatile private var lastPongT = 0L
     private val NETWORK_FALLBACK_MS = 5_000L
 
     /** Keepalive over iroh (the ws path has OkHttp's own pingInterval). */
@@ -379,7 +380,7 @@ class WsClient(
             networkFallback = reconnectScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                 kotlinx.coroutines.delay(NETWORK_FALLBACK_MS)
                 if (userClosed || irohLink.get() !== iroh) return@launch
-                if (lastLinkActivity >= changedAt) return@launch
+                if (lastPongT == changedAt) return@launch
                 IrohLink.Node.networkChanged()
                 irohNetworkMoved = false
                 if (irohLink.compareAndSet(iroh, null)) {
@@ -611,7 +612,6 @@ class WsClient(
     }
 
     private fun onVideoPacket(pkt: ByteArray) {
-        lastLinkActivity = System.currentTimeMillis()
         videoBytes += pkt.size
         if (pkt.isNotEmpty() && pkt[0].toInt() == 3) { audioSink?.invoke(pkt.copyOfRange(1, pkt.size)); return }
         if (pkt.isNotEmpty() && pkt[0].toInt() != 0) videoFrames++
@@ -803,7 +803,8 @@ class WsClient(
     /** x/y are frame pixels; click is left|right|middle|double. */
     fun desktopClick(x: Int, y: Int, click: String) = control(Proto.desktopMouse(x, y, click, null, frac = frac(x, y)))
     fun desktopMove(x: Int, y: Int) = pointer(Proto.desktopMouse(x, y, null, null, frac = frac(x, y)))
-    fun remoteMove(dx: Float, dy: Float) = sendPointer(Proto.remoteMove(dx, dy))
+    /** Relative, so a lost delta would be lost movement: always on control. */
+    fun remoteMove(dx: Float, dy: Float) = send(Proto.remoteMove(dx, dy))
     /** Holds (down) or releases (up) the left button at x/y, for dragging. */
     fun desktopPress(x: Int, y: Int, down: Boolean) = control(Proto.desktopMouse(x, y, null, null, if (down) "down" else "up", frac = frac(x, y)))
     fun desktopScroll(down: Boolean) = control(Proto.desktopMouse(null, null, null, if (down) -120 else 120))
@@ -1066,7 +1067,6 @@ class WsClient(
      */
     @androidx.annotation.VisibleForTesting
     internal fun handle(text: String, live: () -> Boolean = { true }) {
-        lastLinkActivity = System.currentTimeMillis()
         val m = runCatching {
             Json.parseToJsonElement(text) as? JsonObject
         }.getOrNull() ?: return
@@ -1391,6 +1391,7 @@ class WsClient(
                 val rtt = now - t
                 desktopRtt = rtt
                 _pongAt = now
+                lastPongT = t
                 _awaitingPong = false
                 // The fastest round trip bounds the offset error best; refresh it now and then for drift.
                 if (rtt <= bestRtt || now - bestRttAt > 30_000) {

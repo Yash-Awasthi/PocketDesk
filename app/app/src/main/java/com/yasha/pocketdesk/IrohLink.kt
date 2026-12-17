@@ -75,7 +75,8 @@ class IrohLink(
                     finish(Regex("\\b(4\\d{3})\\b").find(reason)?.value?.toInt(), reason)
                 }
                 onOpen()
-                val recv = FrameReader(bi.recv(), MAX_MESSAGE)
+                val r = bi.recv()
+                val recv = FrameReader(MAX_MESSAGE, { n -> r.read(n.toUInt()) }, { n -> r.readExact(n.toUInt()) })
                 // Control is UTF-8 JSON (starts with '{'); a leading byte 3 marks an audio packet instead.
                 while (true) {
                     val m = recv.readFrame() ?: throw java.io.EOFException("stream closed")
@@ -176,6 +177,7 @@ class IrohLink(
 
     private suspend fun acceptVideo(c: Connection) {
         var current: Pair<RecvStream, Job>? = null
+        var currentGop = 0L
         val lock = Mutex()
         scope.launch {
             var sent = progress
@@ -189,14 +191,19 @@ class IrohLink(
             val s = c.acceptUni()
             scope.launch {
                 try {
-                    val reader = FrameReader(s, MAX_MESSAGE)
+                    val reader = FrameReader(MAX_MESSAGE, { n -> s.read(n.toUInt()) }, { n -> s.readExact(n.toUInt()) })
                     val gop = java.nio.ByteBuffer.wrap(reader.readBytes(4)).int.toLong() and 0xffffffffL
                     if (gop != 0L) {
                         val job = coroutineContext[Job]!!
-                        lock.withLock {
+                        val newest = lock.withLock {
+                            // Newer GOP streams have higher priority, so an older header can arrive second; it must not win.
+                            if (gop <= currentGop) return@withLock false
                             current?.let { (old, oldJob) -> oldJob.cancel(); runCatching { old.stop(0uL) } }
                             current = s to job
+                            currentGop = gop
+                            true
                         }
+                        if (!newest) { runCatching { s.stop(0uL) }; return@launch }
                         progress = gop to 0L
                         var n = 0L
                         while (true) {
@@ -270,95 +277,5 @@ class IrohLink(
         val ALPN = "pocketdesk/1".toByteArray()
         private const val MAX_MESSAGE = 8 shl 20
         private const val CONNECT_TIMEOUT_MS = 15_000L
-    }
-}
-
-private const val READ_CHUNK = 64 * 1024
-
-private fun appendU32(out: ByteArrayOutputStream, v: Int) {
-    out.write(v ushr 24)
-    out.write(v ushr 16)
-    out.write(v ushr 8)
-    out.write(v)
-}
-
-private fun appendFrame(out: ByteArrayOutputStream, msg: ByteArray) {
-    appendU32(out, msg.size)
-    out.write(msg)
-}
-
-private fun packFrames(msgs: List<ByteArray>): ByteArray {
-    var size = 0
-    for (m in msgs) size += 4 + m.size
-    val out = ByteArrayOutputStream(size)
-    for (m in msgs) appendFrame(out, m)
-    return out.toByteArray()
-}
-
-/** Length-prefixed frames read in large chunks instead of one native read per field. */
-private class FrameReader(private val stream: RecvStream, private val max: Int) {
-    private val buf = ByteArray(READ_CHUNK)
-    private var start = 0
-    private var end = 0
-
-    private suspend fun fill(): Boolean {
-        if (start == end) {
-            start = 0
-            end = 0
-        } else if (end == buf.size) {
-            buf.copyInto(buf, 0, start, end)
-            end -= start
-            start = 0
-        }
-        val space = buf.size - end
-        if (space <= 0) return false
-        val data = stream.read(space.toUInt())
-        if (data.isEmpty()) return false
-        data.copyInto(buf, end)
-        end += data.size
-        return true
-    }
-
-    private suspend fun readInto(out: ByteArray, offset: Int, length: Int) {
-        var got = 0
-        while (got < length) {
-            if (start == end && !fill()) throw java.io.EOFException("stream ended mid-frame")
-            val n = minOf(end - start, length - got)
-            buf.copyInto(out, offset + got, start, start + n)
-            start += n
-            got += n
-        }
-    }
-
-    suspend fun readBytes(n: Int): ByteArray {
-        val out = ByteArray(n)
-        readInto(out, 0, n)
-        return out
-    }
-
-    private fun readLength(): Int =
-        ((buf[start].toInt() and 0xff) shl 24) or
-            ((buf[start + 1].toInt() and 0xff) shl 16) or
-            ((buf[start + 2].toInt() and 0xff) shl 8) or
-            (buf[start + 3].toInt() and 0xff)
-
-    /** Reads one frame, or null at a clean end of stream. Oversized frames throw before buffering. */
-    suspend fun readFrame(): ByteArray? {
-        while (end - start < 4) {
-            if (!fill()) {
-                if (end == start) return null
-                throw java.io.EOFException("stream ended mid-frame")
-            }
-        }
-        val len = readLength()
-        require(len in 0..max) { "bad message length $len" }
-        start += 4
-        val out = ByteArray(len)
-        readInto(out, 0, len)
-        if (start == end) {
-            start = 0
-            end = 0
-        }
-        return out
     }
 }
