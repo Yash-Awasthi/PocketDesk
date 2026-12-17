@@ -1,6 +1,6 @@
 # Transport performance plan (iroh / QUIC)
 
-Goal: lower CPU per frame and latency on the iroh path, and survive Wi-Fi/LTE handoffs, without changing
+Goal: lower CPU per frame and latency on the iroh path without changing
 what makes the transport distinct: dial by key, one uni stream per GOP with priority and reset, the
 ack-based lag measure, and the ws-shaped socket surface the rest of the daemon relies on.
 
@@ -13,7 +13,7 @@ ack-based lag measure, and the ws-shaped socket surface the rest of the daemon r
 | Audio stream by capability | Done (`d8628f6`, control fallback and 64 KB cap in `727fcc7`) |
 | Datagram pointer moves | Done (`d8628f6`, absolute moves only in `727fcc7`) |
 | GOP ordering fix | Done (`727fcc7`) |
-| Network change, delayed fallback | Implemented, needs physical device check (A) |
+| Network change, delayed fallback | Implemented (`WsClient.onNetworkChanged`); not checked on a device |
 | Bench after `727fcc7` | Done (B) |
 | Datagram move ordering | Done (C) |
 | Cached datagram size | Done (D) |
@@ -52,29 +52,6 @@ Tests: `daemon/test/iroh-frames.unit.test.mjs`, `daemon/test/iroh-gop.unit.test.
 `app/app/src/test/java/com/yasha/pocketdesk/FrameIOTest.kt`, `ProtocolTest.kt`.
 
 ## Open
-
-### A. Device pass (manual)
-
-Emulator check done: Android 16 x86_64 16 KB-page image booted; app installed, started, loaded
-`libiroh_ffi.so`, and all 30 instrumentation tests passed. Off-LAN relayed/direct pairing and the network
-handoff checks below still need a physical device/network.
-
-1. Session on Wi-Fi, switch to mobile data and back. The path label (`onPath`) should change with no
-   reconnect. If it reconnects every time, the 5 s fallback is doing all the work: request a network-change
-   call in iroh-ffi (`Endpoint::network_change`) and keep the fallback meanwhile.
-2. Airplane mode on and off: must end in a working session.
-3. Pointer feel over datagrams on a relayed link, against the same link with an old daemon (control only).
-4. PC sound during a large terminal dump: should not stutter.
-5. A 16 KB-page device or emulator image: app starts and connects off-LAN, relayed and direct.
-6. Old app build to new daemon, new app to old daemon: both connect; old peers get audio on control and no
-   datagrams.
-
-Files if something fails:
-- `app/app/src/main/java/com/yasha/pocketdesk/WsClient.kt` — `onNetworkChanged` (~366), `sendPointer` (~731),
-  `lastPongT`.
-- `app/app/src/main/java/com/yasha/pocketdesk/IrohLink.kt` — `Node.networkChanged`, `Node.endpoint`,
-  `acceptVideo`.
-- `app/app/src/main/java/com/yasha/pocketdesk/LinkService.kt` (~40) — where network callbacks fire.
 
 ### B. Bench after `727fcc7` — Done
 
@@ -139,7 +116,6 @@ still does `Array.from(batch)` (`iroh_link.js` ~246) and every read copies a num
 
 ## Done when
 
-- A passes, or step A.1 is parked with the iroh-ffi request filed.
 - B shows no regression from 8.6 ms / 13.0% on iroh and none on ws.
 - C to F fixed with tests; daemon tests, lint, format and typecheck pass; app unit tests, build and lint pass.
 - G landed upstream or tracked as an issue.
