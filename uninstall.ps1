@@ -54,6 +54,9 @@ try {
     Start-Sleep -Seconds 2
 } catch {}
 foreach ($task in "PocketDesk", "PocketDeskConsole") { try { schtasks /End /TN $task 2>$null | Out-Null } catch {} }
+# Clippy is bundled: stop and unregister its internal task with the rest of PocketDesk.
+try { schtasks /End /TN "Clippy" 2>$null | Out-Null } catch {}
+Get-Process clippy -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Stop-PocketDesk
 Start-Sleep -Milliseconds 500
 Stop-PocketDesk
@@ -65,9 +68,11 @@ foreach ($dir in @([Environment]::GetFolderPath("Programs"), [Environment]::GetF
 }
 Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PocketDesk" -Recurse -ErrorAction SilentlyContinue
 
-foreach ($task in "PocketDesk", "PocketDeskConsole") {
+foreach ($task in "PocketDesk", "PocketDeskConsole", "Clippy") {
     try { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+    try { schtasks /Delete /F /TN $task 2>$null | Out-Null } catch {}
 }
+Get-Process clippy -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 # The protected bin holds no secrets; the console token dir is kept unless the user says otherwise (below).
 $consoleBin = Join-Path $consoleRoot "bin"
 if (Test-Path $consoleBin) { Remove-Item -Recurse -Force $consoleBin -ErrorAction SilentlyContinue }
@@ -95,6 +100,13 @@ if (-not $removeData -and -not $KeepData) {
 if ($removeData) {
     $data = Join-Path $env:USERPROFILE ".pocketdesk"
     if (Test-Path $data) { Remove-Item -Recurse -Force $data }
+    foreach ($clippyData in @(
+        (Join-Path $consoleRoot "console\clippy"),
+        (Join-Path $consoleRoot "clippy"),
+        (Join-Path $env:LOCALAPPDATA "PocketDesk\clippy")
+    )) {
+        if (Test-Path $clippyData) { Remove-Item -Recurse -Force $clippyData -ErrorAction SilentlyContinue }
+    }
     if (Test-Path $consoleRoot) { Remove-Item -Recurse -Force $consoleRoot -ErrorAction SilentlyContinue }
     Write-Host "PocketDesk and its settings are removed."
 } else {

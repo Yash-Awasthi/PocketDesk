@@ -737,11 +737,12 @@ fun DesktopScreen(
                                     captureOpen = true
                                 }
                                 // clippy recovers Ctrl+C text from games that keep their own clipboard.
-                                Item(if (ws.clippy.running) "Clippy: recording (stop)" else "Clippy: off (start)") {
-                                    if (ws.clippy.running) ws.clippyStop() else ws.clippyStart()
+                                val clippyOn = ws.clippy.enabled || ws.clippy.running
+                                Item(if (clippyOn) "Clippy: On (disable)" else "Clippy: Off (enable)") {
+                                    if (clippyOn) ws.clippyStop() else ws.clippyStart()
                                 }
-                                Item(if (ws.clippy.installed) "Clippy captures (${ws.clippy.history.size})" else "Clippy: install recorder…") {
-                                    if (ws.clippy.installed) { clippyOpen = true; ws.clippyStatus(); ws.clippyLatest() } else ws.clippyInstall()
+                                Item("Clippy captures (${ws.clippy.history.size})") {
+                                    clippyOpen = true; ws.clippyStatus(); ws.clippyLatest()
                                 }
                             }
                             androidx.compose.material3.HorizontalDivider()
@@ -1055,7 +1056,7 @@ private fun ClippyDialog(ws: WsClient, onClose: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     if (ws.clippy.running) "Recording Ctrl+C. Folder: ${ws.clippy.dir}"
-                    else "Not recording. Start it here, then press Ctrl+C in the game.",
+                    else "Clippy is off. Enable it from the menu above.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

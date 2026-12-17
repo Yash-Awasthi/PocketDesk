@@ -155,6 +155,28 @@ check(
   "the console install checks who holds port 8766",
   install.includes("(Get-Process -Id $listener.OwningProcess).Path -ne"),
 );
+// Clippy ships with PocketDesk: registered at install, removed with the uninstaller, no separate module.
+check(
+  "the installer registers the bundled Clippy recorder task",
+  /Register-ClippyTask/.test(install) &&
+    /daemon\\clippy\\clippy\.exe/.test(install) &&
+    install.includes('Register-ScheduledTask -TaskName "Clippy"'),
+);
+check(
+  "uninstall stops and removes the Clippy task and process",
+  /schtasks \/End \/TN "Clippy"/.test(uninstall) &&
+    /Unregister-ScheduledTask -TaskName "Clippy"|"Clippy"/.test(uninstall) &&
+    /Get-Process clippy/.test(uninstall),
+);
+check(
+  "the service uninstaller removes the Clippy task and purges its data on -Purge",
+  /schtasks \/Delete \/F \/TN "Clippy"/.test(
+    fs.readFileSync(path.join(REPO, "daemon", "scripts", "uninstall-service.ps1"), "utf8"),
+  ) &&
+    /Get-Process clippy/.test(
+      fs.readFileSync(path.join(REPO, "daemon", "scripts", "uninstall-service.ps1"), "utf8"),
+    ),
+);
 check(
   "the launcher keeps no main window",
   !/new Form\(|ShowDialog\(/.test(launcherCs) && launcherCs.includes("CreateNoWindow = true"),

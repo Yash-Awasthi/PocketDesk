@@ -230,7 +230,7 @@ class WsClient(
     }
     /** PC clipboard content, asked for or copied on the PC while the desktop is open. */
     val pcClip = kotlinx.coroutines.flow.MutableSharedFlow<PcClip>(extraBufferCapacity = 4)
-    /** clippy recorder state: running/installed, its data folder and recent Ctrl+C captures. */
+    /** clippy recorder state: running/enabled, its data folder and recent Ctrl+C captures. */
     var clippy by mutableStateOf(ClippyState())
         private set
     /** Daemon clock minus ours, from the fastest recent ping; frame stamps are in daemon time. */
@@ -874,8 +874,6 @@ class WsClient(
     fun clippyStart() = send(Proto.clippyStart())
     fun clippyStop() = send(Proto.clippyStop())
     fun clippyStatus() = send(Proto.clippyStatus())
-    fun clippyInstall() = send(Proto.clippyInstall())
-    fun clippySetDir(dir: String) = send(Proto.clippySetDir(dir))
     fun clippyLatest() = send(Proto.clippyLatest())
     /** Puts the newest capture (or the history entry [at]) on the PC clipboard; [paste] also presses Ctrl+V there. */
     fun clippyPaste(paste: Boolean, at: String? = null) = control(Proto.clippyPaste(paste, at))
@@ -1682,24 +1680,20 @@ class WsClient(
                     val o = e as? JsonObject ?: return@mapNotNull null
                     ClippyCapture(str(o, "window") ?: "", str(o, "text") ?: "", str(o, "typed") ?: "", str(o, "at") ?: "")
                 } ?: clippy.history
+                val running = bool(m, "running") == true
                 clippy = ClippyState(
-                    running = bool(m, "running") == true,
+                    running = running,
+                    enabled = bool(m, "enabled") ?: running,
                     installed = bool(m, "installed") == true,
                     dir = str(m, "dir") ?: clippy.dir,
                     history = history,
                 )
             }
             "clippy_start_ok", "clippy_stop_ok" -> {
-                if (bool(m, "ok") == true) clippy = clippy.copy(running = type == "clippy_start_ok")
-                else _desktopError.value = "Clippy: " + (str(m, "error") ?: "failed")
-            }
-            "clippy_install_ok" -> {
-                if (bool(m, "ok") == true) clippy = clippy.copy(installed = true)
-                else _desktopError.value = "Clippy install: " + (str(m, "error") ?: "failed")
-            }
-            "clippy_setdir_ok" -> {
-                if (bool(m, "ok") == true) str(m, "dir")?.let { clippy = clippy.copy(dir = it) }
-                else _desktopError.value = "Clippy folder: " + (str(m, "error") ?: "failed")
+                if (bool(m, "ok") == true) {
+                    val on = type == "clippy_start_ok"
+                    clippy = clippy.copy(running = on, enabled = on)
+                } else _desktopError.value = "Clippy: " + (str(m, "error") ?: "failed")
             }
             "clippy_copy", "clippy_latest" -> {
                 if (type == "clippy_latest" && bool(m, "ok") != true) {

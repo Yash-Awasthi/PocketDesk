@@ -1,33 +1,19 @@
-/** clippy bridge — PocketDesk side of the clippy keystroke recorder. */
+/** clippy bridge — PocketDesk side of the bundled clippy keystroke recorder. */
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { profileRoot } from "./profile.js";
 
 const CLIPPY_EXE = path.join(
   path.dirname(path.dirname(fileURLToPath(import.meta.url))),
   "clippy",
   "clippy.exe",
 );
-const CLIPPY_DIR = path.dirname(CLIPPY_EXE);
 const TASK = "Clippy";
-const DIR_CONFIG_FILE = path.join(CLIPPY_DIR, "clippy_dir.txt");
 const CAPTURE_NAME = "clippy_capture.json";
 const HISTORY_NAME = "clippy_history.json";
-// An install under Program Files cannot write beside the exe. A SYSTEM daemon keeps shared data
-// under ProgramData so the elevated user-session recorder and the daemon can both reach it.
-const LOCAL_APP_DATA = process.env.LOCALAPPDATA || "";
-const FALLBACK_DIR =
-  process.platform !== "win32"
-    ? path.join(
-        process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"),
-        "PocketDesk",
-        "clippy",
-      )
-    : !LOCAL_APP_DATA || /systemprofile/i.test(LOCAL_APP_DATA)
-      ? path.join(process.env.ProgramData || "C:\\ProgramData", "PocketDesk", "clippy")
-      : path.join(LOCAL_APP_DATA, "PocketDesk", "clippy");
+const DEFAULT_DIR = path.join(profileRoot(), "clippy");
 
 let elevatedCache = null;
 function isElevated() {
@@ -51,18 +37,6 @@ function isElevated() {
 
 const xmlEscape = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").toLowerCase();
-
-function writable(dir) {
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    const probe = path.join(dir, ".clippy_write_test");
-    fs.writeFileSync(probe, "ok");
-    fs.unlinkSync(probe);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function readJson(file) {
   try {
@@ -111,46 +85,84 @@ function readHistory(file, limit = 20) {
 export class Clippy {
   constructor(options = {}) {
     this._exe = options.exe || CLIPPY_EXE;
-    this._dirConfig = options.dirConfig || DIR_CONFIG_FILE;
-    this._fallbackDir = options.fallbackDir || FALLBACK_DIR;
-    this._cachedDir = null;
+    this._dir = options.dir || DEFAULT_DIR;
+    this.enabled = options.enabled === true;
+    this.onEnabledChange = options.onEnabledChange || null;
     this.running = false;
-    this.installed = false;
-    this.onCopy = null; // ( { window, text, at } ) => void
-    this.onState = null; // ( { running, installed } ) => void
+    this.onCopy = null; // ( { window, text, typed, at } ) => void
+    this.onState = null; // ( { running, enabled, installed, dir } ) => void
     this._timer = null;
     this._lastCapture = null; // "mtime:size" of the last clippy_capture.json seen
     this._startedAt = 0; // a task takes a moment to spawn its process; do not un-set running yet
+    this._prepared = false;
   }
 
-  /**
-   * Where clippy stores its data: the path in clippy_dir.txt beside the exe when it is set and usable,
-   * otherwise one folder per user, then the exe's own folder, then that per-user folder whatever happens.
-   */
-  _dataDir() {
-    if (this._cachedDir) return this._cachedDir;
+  /** Create the canonical data folder and bring over files from an older manual/default location. */
+  _prepareDir() {
+    if (this._prepared) return;
+    this._prepared = true;
     try {
-      const p = fs.readFileSync(this._dirConfig, "utf8").trim();
-      if (p && path.isAbsolute(p) && writable(p)) return (this._cachedDir = p);
+      fs.mkdirSync(this._dir, { recursive: true });
     } catch {
-      /* no override set */
+      /* reported by the recorder write */
     }
     try {
-      fs.mkdirSync(this._fallbackDir, { recursive: true });
+      const hasNew =
+        fs.existsSync(path.join(this._dir, CAPTURE_NAME)) ||
+        fs.existsSync(path.join(this._dir, HISTORY_NAME));
+      if (!hasNew) {
+        for (const legacy of this._legacyDirs()) {
+          if (!legacy || path.resolve(legacy) === path.resolve(this._dir)) continue;
+          const cap = path.join(legacy, CAPTURE_NAME);
+          const hist = path.join(legacy, HISTORY_NAME);
+          if (fs.existsSync(cap) || fs.existsSync(hist)) {
+            if (fs.existsSync(cap))
+              try {
+                fs.copyFileSync(cap, path.join(this._dir, CAPTURE_NAME));
+              } catch {}
+            if (fs.existsSync(hist))
+              try {
+                fs.copyFileSync(hist, path.join(this._dir, HISTORY_NAME));
+              } catch {}
+            break;
+          }
+        }
+      }
     } catch {
-      /* reported on write */
+      /* migration is best effort */
     }
-    if (writable(this._fallbackDir)) return (this._cachedDir = this._fallbackDir);
-    const beside = path.dirname(this._exe);
-    if (writable(beside)) return (this._cachedDir = beside);
-    return (this._cachedDir = this._fallbackDir);
+    try {
+      fs.rmSync(path.join(path.dirname(this._exe), "clippy_dir.txt"), { force: true });
+    } catch {
+      /* legacy path file */
+    }
   }
 
-  /** Tell every listener (server broadcasts it as clippy_state) about state changes. */
+  _legacyDirs() {
+    const out = [];
+    try {
+      const p = fs.readFileSync(path.join(path.dirname(this._exe), "clippy_dir.txt"), "utf8").trim();
+      if (p && path.isAbsolute(p)) out.push(p);
+    } catch {
+      /* no legacy override */
+    }
+    const local = process.env.LOCALAPPDATA;
+    if (local) out.push(path.join(local, "PocketDesk", "clippy"));
+    const pd = process.env.ProgramData || "C:\\ProgramData";
+    out.push(path.join(pd, "PocketDesk", "clippy"));
+    return out;
+  }
+
+  /** Deliver the current state to the browser/phone connections. */
   _emit() {
     if (this.onState)
       try {
-        this.onState({ running: this.running, installed: this.installed, dir: this._dataDir() });
+        this.onState({
+          running: this.running,
+          enabled: this.enabled,
+          installed: true,
+          dir: this._dir,
+        });
       } catch {
         /* silent */
       }
@@ -158,35 +170,11 @@ export class Clippy {
 
   /** The directory clippy writes its capture/history files to. */
   getDir() {
-    return this._dataDir();
+    this._prepareDir();
+    return this._dir;
   }
 
-  /** Point clippy at a new data directory (persisted in clippy_dir.txt beside the exe). */
-  async setDir(dir) {
-    const raw = String(dir ?? "").trim();
-    if (raw && !path.isAbsolute(raw))
-      return { ok: false, error: "path must be absolute (e.g. D:\\clippy-data)" };
-    if (raw && !writable(raw)) return { ok: false, error: `cannot write to ${raw}` };
-    try {
-      if (raw) fs.writeFileSync(this._dirConfig, raw + "\n");
-      else {
-        try {
-          fs.unlinkSync(this._dirConfig);
-        } catch {
-          /* already absent */
-        }
-      }
-    } catch (e) {
-      // A read-only install cannot persist the choice; the task still starts with --dir.
-      if (!raw) return { ok: false, error: e.message };
-    }
-    this._cachedDir = raw || null;
-    this._lastCapture = this._timer ? this._captureStamp() : null;
-    this._emit();
-    return { ok: true, dir: this._dataDir() };
-  }
-
-  /** Is the Clippy scheduled task registered? */
+  /** Does the internal Clippy scheduled task point at the bundled exe and canonical folder? */
   _taskXml() {
     try {
       const raw = execFileSync("schtasks.exe", ["/Query", "/TN", TASK, "/XML"], {
@@ -224,14 +212,10 @@ export class Clippy {
     }
   }
 
-  /** Install clippy as a HighestAvailable scheduled task (elevated: UAC prompt once). */
-  async install() {
-    const dir = this._dataDir();
-    if (this._taskMatches(this._taskXml(), dir)) {
-      this.installed = true;
-      this._emit();
-      return { ok: true, already: true };
-    }
+  /** Register or refresh the internal task. Installers call this at install; the daemon repairs a stale task. */
+  async ensureTask() {
+    const dir = this.getDir();
+    if (this._taskMatches(this._taskXml(), dir)) return { ok: true, already: true };
     if (!fs.existsSync(this._exe)) return { ok: false, error: `clippy.exe not found at ${this._exe}` };
     try {
       if (isElevated()) {
@@ -250,38 +234,35 @@ export class Clippy {
         execFileSync(
           "powershell.exe",
           ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps],
-          {
-            encoding: "utf8",
-            windowsHide: true,
-          },
+          { encoding: "utf8", windowsHide: true },
         );
       }
     } catch (e) {
       return { ok: false, error: String(e.stderr || e.message || e).trim() };
     }
     if (!this._taskMatches(this._taskXml(), dir)) {
-      this.installed = false;
-      this._emit();
       return { ok: false, error: "the Clippy scheduled task was not created" };
     }
-    this.installed = true;
-    this._emit();
     return { ok: true };
   }
 
-  /** Start clippy through its elevated scheduled task. Installs (or refreshes) it first if needed. */
+  /** Backward-compatible alias for older clients; the task is now part of PocketDesk. */
+  async install() {
+    return this.ensureTask();
+  }
+
+  /** Start the recorder, repairing the bundled task first when needed. */
   async start() {
     if (this.running) return { ok: true, already: true };
     if (!fs.existsSync(this._exe)) return { ok: false, error: `clippy.exe not found at ${this._exe}` };
-    // A task started before this daemon run is already recording; /Run would fail on it.
-    if (this._processRunning()) {
+    const ensured = await this.ensureTask();
+    if (!ensured.ok) return ensured;
+    if (this._processRunning() === true) {
       this.running = true;
       this._startWatch();
       this._emit();
       return { ok: true, already: true };
     }
-    const inst = await this.install();
-    if (!inst.ok) return inst;
     try {
       execFileSync("schtasks.exe", ["/Run", "/TN", TASK], { encoding: "utf8", windowsHide: true });
       this.running = true;
@@ -307,7 +288,7 @@ export class Clippy {
     }
   }
 
-  /** Stop clippy and the watcher. */
+  /** Stop the recorder and its watcher. */
   async stop() {
     this._stopWatch();
     try {
@@ -330,9 +311,69 @@ export class Clippy {
     return { ok: true };
   }
 
+  /** Dashboard toggle: persist the enabled state and start/stop the bundled recorder. */
+  async setEnabled(on) {
+    const want = Boolean(on);
+    const was = this.enabled;
+    if (want) {
+      const r = await this.start();
+      if (!r.ok) {
+        this.enabled = false;
+        if (was) this.onEnabledChange?.(false);
+        this._emit();
+        return r;
+      }
+      this.enabled = true;
+      if (!was) this.onEnabledChange?.(true);
+      this._emit();
+      return { ...r, ok: true, enabled: true };
+    }
+    await this.stop();
+    this.enabled = false;
+    if (was) this.onEnabledChange?.(false);
+    this._emit();
+    return { ok: true, enabled: false };
+  }
+
+  /** Reconcile the persisted toggle when the daemon starts. */
+  async syncOnStartup() {
+    if (this.enabled) {
+      const r = await this.start();
+      if (!r.ok) {
+        this.running = false;
+        this._emit();
+        return r;
+      }
+      return { ok: true, running: this.running, enabled: this.enabled };
+    }
+    if (this._processRunning() === true) await this.stop();
+    else {
+      this._stopWatch();
+      this.running = false;
+      this._emit();
+    }
+    return { ok: true, running: this.running, enabled: false };
+  }
+
+  /** Stop, remove the internal task and clear local state. */
+  async remove() {
+    if (this.running || this._processRunning() === true) await this.stop();
+    try {
+      execFileSync("schtasks.exe", ["/Delete", "/F", "/TN", TASK], { encoding: "utf8", windowsHide: true });
+    } catch {
+      /* already absent */
+    }
+    const was = this.enabled;
+    this.enabled = false;
+    this.running = false;
+    if (was) this.onEnabledChange?.(false);
+    this._emit();
+    return { ok: true };
+  }
+
   _captureStamp() {
     try {
-      const capFile = path.join(this._dataDir(), CAPTURE_NAME);
+      const capFile = path.join(this._dir, CAPTURE_NAME);
       if (!fs.existsSync(capFile)) return null;
       const st = fs.statSync(capFile);
       return `${st.mtimeMs}:${st.size}`;
@@ -357,7 +398,7 @@ export class Clippy {
 
   _checkCapture() {
     try {
-      const capFile = path.join(this._dataDir(), CAPTURE_NAME);
+      const capFile = path.join(this._dir, CAPTURE_NAME);
       if (!fs.existsSync(capFile)) return;
       const st = fs.statSync(capFile);
       // Size as well as mtime: two captures inside one filesystem timestamp tick still differ.
@@ -383,26 +424,39 @@ export class Clippy {
     }
   }
 
-  /** Current state: running flag, installed flag, data dir, recent history, exe path. */
+  /** Current state: running/enabled flags, fixed data dir, recent history, bundled exe path. */
   async status() {
-    this.installed = this._taskExists();
     const live = this._processRunning();
     // Just-started clippy.exe may not be in the process table yet; let the flag stand for a moment.
     if (live !== null && Date.now() - this._startedAt > 5000 && live !== this.running) {
       this.running = live;
       if (live) this._startWatch();
-      else this._stopWatch();
+      else {
+        this._stopWatch();
+        if (this.enabled) {
+          this.enabled = false;
+          this.onEnabledChange?.(false);
+        }
+      }
     }
-    const dir = this._dataDir();
+    const dir = this.getDir();
     const history = readHistory(path.join(dir, HISTORY_NAME));
     this._emit();
-    return { ok: true, running: this.running, installed: this.installed, exe: this._exe, dir, history };
+    return {
+      ok: true,
+      running: this.running,
+      enabled: this.enabled,
+      installed: true,
+      exe: this._exe,
+      dir,
+      history,
+    };
   }
 
   /** The most recent Ctrl+C capture, or the history entry with [at] when given. */
   async latest(at) {
     if (at) {
-      const hit = readHistory(path.join(this._dataDir(), HISTORY_NAME), 200)
+      const hit = readHistory(path.join(this._dir, HISTORY_NAME), 200)
         .reverse()
         .find((e) => e.at === at);
       if (hit)
@@ -414,7 +468,7 @@ export class Clippy {
           at: hit.at || "",
         };
     }
-    const cap = readJson(path.join(this._dataDir(), CAPTURE_NAME));
+    const cap = readJson(path.join(this._dir, CAPTURE_NAME));
     if (!cap || (!cap.text && !cap.typed)) return { ok: false, error: "no clippy capture yet" };
     return {
       ok: true,
@@ -425,9 +479,21 @@ export class Clippy {
     };
   }
 
-  /** Daemon shutdown: stop watching, but leave the recorder alone. */
+  /** Daemon shutdown: stop watching and stop the recorder; the persisted toggle restarts it next boot. */
   dispose() {
     this._stopWatch();
+    if (this.running) {
+      try {
+        execFileSync("schtasks.exe", ["/End", "/TN", TASK], { windowsHide: true, stdio: "ignore" });
+      } catch {
+        /* already gone */
+      }
+      try {
+        execFileSync("taskkill.exe", ["/IM", "clippy.exe", "/F"], { windowsHide: true, stdio: "ignore" });
+      } catch {
+        /* already gone */
+      }
+    }
     this.running = false;
   }
 }

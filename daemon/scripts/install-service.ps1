@@ -33,8 +33,18 @@ function Assert-Elevated($what) {
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)) { throw "$what must run elevated." }
 }
 
+# Clippy ships with PocketDesk: register its internal task now so the dashboard toggle needs no install step.
+function Register-ClippyTask([string]$ClippyExe, [string]$DataDir) {
+    if (-not (Test-Path $ClippyExe)) { throw "clippy.exe not found at $ClippyExe" }
+    & $ClippyExe --quiet --install --dir $DataDir | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "registering the Clippy recorder failed (exit $LASTEXITCODE)" }
+}
+
 if ($Protect) {
     Assert-Elevated "install-service.ps1 -Protect"
+    # Stop the bundled recorder before replacing its files; the task is refreshed after the copy.
+    try { schtasks /End /TN "Clippy" 2>$null | Out-Null } catch {}
+    Get-Process clippy -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     # Program Files: users cannot create or own anything here, so nothing can be planted before this copy.
     if (-not $Protect.StartsWith($env:ProgramFiles + "\", [StringComparison]::OrdinalIgnoreCase)) { throw "refusing to protect $Protect" }
     New-Item -ItemType Directory -Force -Path $Protect | Out-Null
@@ -79,6 +89,7 @@ if ($Protect) {
             -Action Allow -Profile Any -Enabled True `
             -Description "Inbound to the PocketDesk daemon: phones and browser viewers on the LAN." | Out-Null
     }
+    Register-ClippyTask (Join-Path $Protect "daemon\clippy\clippy.exe") (Join-Path $env:USERPROFILE ".pocketdesk\clippy")
     return
 }
 
@@ -100,7 +111,9 @@ if ($Console) {
     # try/catch: with ErrorActionPreference Stop, schtasks' stderr on a first install (no task yet)
     # is a terminating NativeCommandError that would abort the whole console install.
     try { schtasks /End /TN "PocketDeskConsole" 2>$null | Out-Null } catch {}
+    try { schtasks /End /TN "Clippy" 2>$null | Out-Null } catch {}
     Get-Process PocketDeskConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process clippy -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-NetTCPConnection -State Listen -LocalPort 8766 -ErrorAction SilentlyContinue |
         ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 500
@@ -169,6 +182,7 @@ if ($Console) {
     }
     Write-Host "  console endpoint installed (SYSTEM task 'PocketDeskConsole', port 8766)."
     Write-Host "  pair it from the QR at https://localhost:8766/pair?k=<token in $consoleHome\config.json>  (entry: PC (console))."
+    Register-ClippyTask (Join-Path $root "daemon\clippy\clippy.exe") (Join-Path $consoleHome "clippy")
     return
 }
 
@@ -249,6 +263,18 @@ $prin = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel 
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
                 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName "PocketDesk" -Action $action -Trigger $trigger -Principal $prin -Settings $settings -Force | Out-Null
+
+# Clippy is bundled too; with an unelevated install it runs on demand in this user's session.
+$clippyExe = Join-Path $InstallDir "daemon\clippy\clippy.exe"
+$clippyData = Join-Path $env:USERPROFILE ".pocketdesk\clippy"
+if (Test-Path $clippyExe) {
+    New-Item -ItemType Directory -Force -Path $clippyData | Out-Null
+    $caction = New-ScheduledTaskAction -Execute $clippyExe -Argument "--dir `"$clippyData`""
+    $cprin = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+    $csettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                    -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskName "Clippy" -Action $caction -Principal $cprin -Settings $csettings -Force | Out-Null
+}
 
 # Start Menu only: a click starts the daemon if needed and opens the pairing and settings page.
 # No desktop icon, so outside Task Manager the daemon leaves nothing on screen.

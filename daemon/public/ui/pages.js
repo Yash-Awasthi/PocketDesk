@@ -122,23 +122,26 @@ function drawToggles() {
       slider("Brightness", t.brightness, (v) => run(() => PD.ask("toggles", "set", { id: "brightness", level: v })))) : "");
 }
 
-// ── Clippy: Ctrl+C capture on the PC ── Home shows the state and the start/stop switch; the Clippy page
-// carries the settings and the session log, so nothing about clippy is hidden behind a click nobody finds.
-PD.clippy = { on: false, installed: false, last: null, dir: "", history: [], dirDraft: null };
+// ── Clippy: built into PocketDesk; the dashboard has one on/off toggle and the session log. ──
+PD.clippy = { on: false, enabled: false, last: null, dir: "", history: [] };
 
 function clippyState(st) {
-  return !st.installed ? "Not installed yet."
-    : st.on ? "Running — Ctrl+C in any window is captured."
-    : "Installed and stopped.";
+  return st.on ? "Running — Ctrl+C in any window is captured."
+    : st.enabled ? "On — waiting for the recorder to start."
+    : "Off — enable Clippy to capture Ctrl+C in any window.";
 }
 function clippyButtons(compact) {
   const st = PD.clippy;
+  const enabled = st.enabled || st.on;
   const send = (type, extra) => { PD.send({ type, ...extra }); };
   return h("div", { className: "actions" },
-    !st.installed ? btn("Install clippy (asks for administrator rights once)", () => send("clippy_install"), "primary")
-      : st.on ? btn("Stop clippy", () => send("clippy_stop"), "danger")
-      : btn("Start clippy (elevated)", () => send("clippy_start"), "primary"),
-    st.installed && btn("Paste last copy", () => send("clippy_paste", { paste: true })),
+    h("button", {
+      className: `tog${enabled ? " on" : ""}`,
+      "aria-pressed": enabled ? "true" : "false",
+      textContent: `Clippy: ${enabled ? "On" : "Off"}`,
+      onclick: () => send(enabled ? "clippy_stop" : "clippy_start"),
+    }),
+    st.last && btn("Paste last copy", () => send("clippy_paste", { paste: true })),
     compact && btn("Open Clippy", () => PD.go("clippy")));
 }
 // A capture is shown and copied whole, however long: scrolling keeps it intact where an ellipsis
@@ -148,11 +151,11 @@ function copyCaptured(text) {
 }
 function clippyLast() {
   const last = PD.clippy.last;
-  const text = last ? last.text || last.typed || "" : "";
+  const text = last ? last.typed || last.text || "" : "";
   if (!text) return "";
   return h("div", { className: "card clippy-card" },
     h("div", { className: "bar" },
-      h("span", { className: "dim small grow", textContent: `${last.window ? `From: ${last.window}` : "Last Ctrl+C"}${!last.text && last.typed ? " · typed buffer" : ""} · ${text.length.toLocaleString()} characters` }),
+      h("span", { className: "dim small grow", textContent: `${last.window ? `From: ${last.window}` : "Last Ctrl+C"}${last.typed ? " · typed buffer" : " · clipboard"} · ${text.length.toLocaleString()} characters` }),
       btn("Copy", () => copyCaptured(text))),
     h("div", { className: "clippy-text", textContent: text }));
 }
@@ -179,18 +182,13 @@ function drawClippy() {
     clippyLast());
   const page = $("#clippyPage");
   if (!page) return;
-  const dirInput = h("input", { placeholder: "blank = %LOCALAPPDATA%\\PocketDesk\\clippy", value: st.dirDraft ?? st.dir ?? "" });
-  dirInput.addEventListener("input", () => { st.dirDraft = dirInput.value; });
   page.replaceChildren(
     h("div", { className: "card" },
-      h("h3", { textContent: st.on ? "Clippy is running" : "Clippy is stopped" }),
-      h("p", { className: "dim", textContent: "A low-level keyboard hook, run as an elevated scheduled task, records what is typed. Ctrl+C in any window — a game with its own clipboard included — writes a snapshot, and that text goes onto this PC's clipboard so Ctrl+V pastes it anywhere. Paste itself is never recorded." }),
+      h("h3", { textContent: st.on ? "Clippy is on" : st.enabled ? "Clippy is starting" : "Clippy is off" }),
+      h("p", { className: "dim", textContent: "Clippy is part of PocketDesk. A low-level keyboard hook, run as an elevated scheduled task, records what is typed, including Backspace and Left/Right editing. Ctrl+C in any window — a game with its own clipboard included — writes a snapshot, and that text goes onto this PC's clipboard so Ctrl+V pastes it anywhere. Paste itself is never recorded." }),
       h("div", { className: "dim", textContent: clippyState(st) }),
       clippyButtons(false),
-      h("div", { className: "form" },
-        h("label", {}, "Where clippy stores its data"), dirInput,
-        btn("Save path", () => { PD.send({ type: "clippy_setdir", dir: dirInput.value.trim() }); }),
-        h("span", { className: "dim small", textContent: st.dir ? `Now: ${st.dir}` : "" }))),
+      h("div", { className: "dim small", textContent: st.dir ? `Data folder: ${st.dir}` : "" })),
     clippyLast(),
     h("div", { className: "card" },
       h("div", { className: "bar" }, h("h3", { className: "grow", textContent: "This session's captures" }),
@@ -206,23 +204,20 @@ PD.page("clippy", {
 });
 
 PD.on("clippy_state", (m) => {
-  PD.clippy.on = !!m.running; PD.clippy.installed = !!m.installed;
+  PD.clippy.on = !!m.running;
+  PD.clippy.enabled = m.enabled !== undefined ? !!m.enabled : PD.clippy.on;
   if (typeof m.dir === "string") PD.clippy.dir = m.dir;
   drawClippy();
 });
 PD.on("clippy_status", (m) => {
-  PD.clippy.on = !!m.running; PD.clippy.installed = !!m.installed;
+  PD.clippy.on = !!m.running;
+  PD.clippy.enabled = m.enabled !== undefined ? !!m.enabled : PD.clippy.on;
   if (typeof m.dir === "string") PD.clippy.dir = m.dir;
   if (Array.isArray(m.history)) {
     PD.clippy.history = m.history;
     const l = m.history[m.history.length - 1];
     if (l) PD.clippy.last = { window: l.window, text: l.text, typed: l.typed, at: l.at };
   }
-  drawClippy();
-});
-PD.on("clippy_setdir_ok", (m) => {
-  if (m.ok) { PD.clippy.dir = m.dir || ""; PD.clippy.dirDraft = null; PD.toast("Clippy data path saved"); }
-  else PD.toast(m.error || "Could not set path", true);
   drawClippy();
 });
 PD.on("clippy_copy", (m) => {
@@ -235,7 +230,6 @@ PD.on("clippy_latest", (m) => { if (m.ok) { PD.clippy.last = { window: m.window,
 // The controls used to fail silently; say what happened.
 PD.on("clippy_start_ok", (m) => { PD.toast(m.ok ? "Clippy started" : m.error || "Could not start clippy", !m.ok); PD.send({ type: "clippy_status" }); });
 PD.on("clippy_stop_ok", (m) => { PD.toast(m.ok ? "Clippy stopped" : m.error || "Could not stop clippy", !m.ok); PD.send({ type: "clippy_status" }); });
-PD.on("clippy_install_ok", (m) => { PD.toast(m.ok ? "Clippy installed" : m.error || "Could not install clippy", !m.ok); PD.send({ type: "clippy_status" }); });
 PD.on("clippy_paste_ok", (m) => { PD.toast(m.ok ? "Pasted the last capture" : m.error || "Nothing to paste", !m.ok); });
 
 function drawHomeNotifs() {

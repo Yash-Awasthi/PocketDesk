@@ -14,13 +14,14 @@ class Clippy
     const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x0100, WM_SYSKEYDOWN = 0x0104;
     const int VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_SHIFT = 0x10,
               VK_CONTROL = 0x11, VK_MENU = 0x12, VK_CAPITAL = 0x14,
+              VK_END = 0x23, VK_HOME = 0x24, VK_LEFT = 0x25, VK_UP = 0x26,
+              VK_RIGHT = 0x27, VK_DOWN = 0x28, VK_DELETE = 0x2E,
               VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1;
     // LLKHF_INJECTED: keys PocketDesk or another program synthesise are not what the user typed.
     const uint LLKHF_INJECTED = 0x10;
     const string TASK = "Clippy";
     const string CAPTURE = "clippy_capture.json";
     const string HISTORY = "clippy_history.json";
-    const string DIR_FILE = "clippy_dir.txt";
 
     delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
     [StructLayout(LayoutKind.Sequential)]
@@ -45,6 +46,7 @@ class Clippy
     [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr p);
 
     static readonly StringBuilder buf = new StringBuilder();
+    static int caret;
     static readonly object bufLock = new object();
     static readonly object capLock = new object();
     static readonly HookProc proc = Hook;   // keep delegate alive
@@ -133,6 +135,50 @@ class Clippy
         return "";
     }
 
+    static void InsertText(string s)
+    {
+        lock (bufLock)
+        {
+            if (caret < 0) caret = 0;
+            if (caret > buf.Length) caret = buf.Length;
+            buf.Insert(caret, s);
+            caret += s.Length;
+        }
+    }
+
+    static void Backspace()
+    {
+        lock (bufLock)
+        {
+            if (caret > buf.Length) caret = buf.Length;
+            if (caret > 0) { buf.Remove(caret - 1, 1); caret--; }
+        }
+    }
+
+    static void DeleteAt()
+    {
+        lock (bufLock)
+        {
+            if (caret < 0) caret = 0;
+            if (caret < buf.Length) buf.Remove(caret, 1);
+        }
+    }
+
+    static void MoveCaret(int delta)
+    {
+        lock (bufLock)
+        {
+            caret += delta;
+            if (caret < 0) caret = 0;
+            if (caret > buf.Length) caret = buf.Length;
+        }
+    }
+
+    static void SetCaret(bool toEnd)
+    {
+        lock (bufLock) caret = toEnd ? buf.Length : 0;
+    }
+
     static void WriteCapture(string win, string clip, string typed, string at)
     {
         string entry = "{\"at\":" + Json(at) + ",\"window\":" + Json(win) + ",\"text\":" + Json(clip) + ",\"typed\":" + Json(typed) + "}";
@@ -156,7 +202,7 @@ class Clippy
             lock (bufLock)
             {
                 typed = buf.ToString();
-                if (typed.Length > 0) buf.Clear();
+                if (typed.Length > 0) { buf.Clear(); caret = 0; }
             }
             string win = WindowTitle();
             string at = DateTime.Now.ToString("o");
@@ -196,7 +242,7 @@ class Clippy
         {
             string s = sb.ToString(0, n);
             // A dead key (n < 0) is left to the next key press, so nothing is appended for it.
-            if (s.Length > 0 && s != "\0") lock (bufLock) buf.Append(s);
+            if (s.Length > 0 && s != "\0") InsertText(s);
         }
     }
 
@@ -213,14 +259,20 @@ class Clippy
             bool ctrl = Down(VK_CONTROL), alt = Down(VK_MENU), shift = Down(VK_SHIFT);
 
             if (ctrl && shift && vk == 'Q') { UnhookWindowsHookEx(hook); Environment.Exit(0); }
-            if (ctrl && shift && vk == 'X') { lock (bufLock) buf.Clear(); return CallNextHookEx(hook, code, w, l); }
+            if (ctrl && shift && vk == 'X') { lock (bufLock) { buf.Clear(); caret = 0; } return CallNextHookEx(hook, code, w, l); }
             if (ctrl && !alt && vk == 'C') { SaveCopy(true); return CallNextHookEx(hook, code, w, l); }
             // Ctrl+Alt is AltGr on most layouts, so it types. Every other Ctrl combo is a shortcut
             // (no paste is recorded, so Ctrl+V only ever passes through).
             if (ctrl && !alt) return CallNextHookEx(hook, code, w, l);
-            if (vk == VK_BACK) { lock (bufLock) { if (buf.Length > 0) buf.Remove(buf.Length - 1, 1); } return CallNextHookEx(hook, code, w, l); }
-            if (vk == VK_RETURN) { lock (bufLock) buf.Append('\n'); return CallNextHookEx(hook, code, w, l); }
-            if (vk == VK_TAB) { lock (bufLock) buf.Append('\t'); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_BACK) { Backspace(); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_DELETE) { DeleteAt(); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_LEFT) { MoveCaret(-1); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_RIGHT) { MoveCaret(1); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_HOME) { SetCaret(false); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_END) { SetCaret(true); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_RETURN) { InsertText("\n"); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_TAB) { InsertText("\t"); return CallNextHookEx(hook, code, w, l); }
+            if (vk == VK_UP || vk == VK_DOWN) return CallNextHookEx(hook, code, w, l);
             if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_CAPITAL) return CallNextHookEx(hook, code, w, l);
 
             TypeChar(vk, k.scanCode, ctrl, alt, shift);
@@ -228,43 +280,17 @@ class Clippy
         return CallNextHookEx(hook, code, w, l);
     }
 
-    static bool Writable(string dir)
-    {
-        try
-        {
-            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            string probe = Path.Combine(dir, ".clippy_write_test");
-            File.WriteAllText(probe, "ok");
-            File.Delete(probe);
-            return true;
-        }
-        catch { return false; }
-    }
-
     static string ResolveDir()
     {
-        try
+        // The task always carries --dir from PocketDesk; this is only the standalone fallback.
+        string home = Environment.GetEnvironmentVariable("RH_HOME");
+        if (string.IsNullOrEmpty(home))
         {
-            string cfg = Path.Combine(Path.GetDirectoryName(ExePath), DIR_FILE);
-            if (File.Exists(cfg))
-            {
-                string p = File.ReadAllText(cfg).Trim();
-                if (p.Length > 0 && Path.IsPathRooted(p)) return p;
-            }
+            string profile = Environment.GetEnvironmentVariable("USERPROFILE");
+            if (string.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            home = Path.Combine(profile, ".pocketdesk");
         }
-        catch { }
-        // One data folder per user, whatever copy of clippy is running (a checkout, or the installed
-        // app): capture and history never land inside a program folder or a git worktree.
-        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-        if (local != null)
-        {
-            string perUser = Path.Combine(local, "PocketDesk", "clippy");
-            if (Writable(perUser)) return perUser;
-        }
-        string beside = Path.GetDirectoryName(ExePath);
-        // An install under Program Files cannot write beside the exe.
-        if (Writable(beside)) return beside;
-        return Path.Combine(local != null ? local : Path.GetTempPath(), "PocketDesk", "clippy");
+        return Path.Combine(home, "clippy");
     }
 
     static void Run()
@@ -397,7 +423,7 @@ class Clippy
     {
         try { WriteAtomic(CAP_FILE, ""); } catch { }
         try { File.WriteAllText(HIST_FILE, ""); } catch { }
-        lock (bufLock) buf.Clear();
+        lock (bufLock) { buf.Clear(); caret = 0; }
     }
 
     [STAThread]

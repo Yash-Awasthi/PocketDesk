@@ -586,7 +586,7 @@ export default function remoteHandlers(ctx) {
           ok: false,
           error: !access.controlAllowed ? "control is paused on the PC" : "view only",
         });
-      send(ws, { type: "clippy_start_ok", ...(await clippy.start()) });
+      send(ws, { type: "clippy_start_ok", ...(await clippy.setEnabled(true)) });
     },
     async clippy_stop(ws, _msg) {
       if (!canControl(ws))
@@ -595,23 +595,27 @@ export default function remoteHandlers(ctx) {
           ok: false,
           error: !access.controlAllowed ? "control is paused on the PC" : "view only",
         });
-      send(ws, { type: "clippy_stop_ok", ...(await clippy.stop()) });
+      send(ws, { type: "clippy_stop_ok", ...(await clippy.setEnabled(false)) });
     },
     async clippy_status(ws, _msg) {
       send(ws, { type: "clippy_status", ...(await clippy.status()) });
     },
-    /** Choose where clippy stores capture + history. Empty dir resets to the exe folder. */
-    async clippy_setdir(ws, msg) {
+    /** The bundled recorder's data folder is managed by PocketDesk. */
+    async clippy_setdir(ws, _msg) {
       if (!canControl(ws))
         return send(ws, {
           type: "clippy_setdir_ok",
           ok: false,
           error: !access.controlAllowed ? "control is paused on the PC" : "view only",
         });
-      send(ws, { type: "clippy_setdir_ok", ...(await clippy.setDir(msg.dir)) });
+      send(ws, {
+        type: "clippy_setdir_ok",
+        ok: false,
+        error: "the Clippy data folder is managed by PocketDesk",
+        dir: clippy.getDir(),
+      });
     },
-    /** One-time elevated install of the Clippy scheduled task (UAC prompt). After this,
-     *  clippy_start runs it with full administrator privileges. */
+    /** Compatibility shim: Clippy is installed with PocketDesk; ensure its internal task is current. */
     async clippy_install(ws, _msg) {
       if (!canControl(ws))
         return send(ws, {
@@ -619,7 +623,7 @@ export default function remoteHandlers(ctx) {
           ok: false,
           error: !access.controlAllowed ? "control is paused on the PC" : "view only",
         });
-      send(ws, { type: "clippy_install_ok", ...(await clippy.install()) });
+      send(ws, { type: "clippy_install_ok", ...(await clippy.ensureTask()) });
     },
     /** Latest Ctrl+C capture, on demand. */
     async clippy_latest(ws, _msg) {

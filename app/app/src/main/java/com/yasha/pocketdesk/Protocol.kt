@@ -139,6 +139,7 @@ data class ClippyCapture(val window: String, val text: String, val typed: String
 /** clippy state as the daemon reports it. */
 data class ClippyState(
     val running: Boolean = false,
+    val enabled: Boolean = false,
     val installed: Boolean = false,
     val dir: String = "",
     val history: List<ClippyCapture> = emptyList(),
@@ -335,8 +336,6 @@ object Proto {
     fun clippyStart() = obj { put("type", "clippy_start") }
     fun clippyStop() = obj { put("type", "clippy_stop") }
     fun clippyStatus() = obj { put("type", "clippy_status") }
-    fun clippyInstall() = obj { put("type", "clippy_install") }
-    fun clippySetDir(dir: String) = obj { put("type", "clippy_setdir"); put("dir", dir) }
     fun clippyLatest() = obj { put("type", "clippy_latest") }
     fun clippyPaste(paste: Boolean, at: String? = null) = obj {
         put("type", "clippy_paste"); if (paste) put("paste", true); if (at != null) put("at", at)

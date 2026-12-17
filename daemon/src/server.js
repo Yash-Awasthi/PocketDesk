@@ -48,7 +48,7 @@ import computersHandlers from "./handlers/computers.js";
 import kvmHandlers from "./handlers/kvm.js";
 import { withSources } from "./handlers/sources.js";
 import { startIroh, CAPS } from "./iroh_link.js";
-import { configDir, configPath } from "./config.js";
+import { configDir, configPath, saveConfig } from "./config.js";
 import { createTransport, guardRequest, isLoopback, tlsEnabled } from "./http/transport.js";
 import { createStatic, withPcMetas } from "./http/static.js";
 import { createRoutes } from "./http/routes.js";
@@ -788,7 +788,14 @@ export function start(config, { onTokenRotated } = {}) {
   // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the whole
   // daemon life: stopping it when the last viewer leaves would leave the app unprotected, and its...
   if (currentPolicy().AllowRemoteControl.allowed !== false) desktop.watchProtected(true);
-  const clippy = new Clippy();
+  const clippy = new Clippy({
+    dir: path.join(configDir, "clippy"),
+    enabled: config.clippyEnabled === true,
+    onEnabledChange: (on) => {
+      config.clippyEnabled = on;
+      saveConfig(config);
+    },
+  });
   // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works) and is pushed
   // to every connected viewer as clippy_copy with the window it came from.
   clippy.onCopy = async ({ window: win, text, typed, at }) => {
@@ -811,7 +818,7 @@ export function start(config, { onTokenRotated } = {}) {
             at: at || "",
           });
   };
-  // Broadcast clippy state (running / installed) to every connected viewer so the
+  // Broadcast clippy state (running / enabled) to every connected viewer so the
   // browser toggle stays in sync with the daemon.
   clippy.onState = (s) => broadcast({ type: "clippy_state", ...s });
   // New terminals take the PC screen's size once the desktop view has listed the monitors.
@@ -835,6 +842,14 @@ export function start(config, { onTokenRotated } = {}) {
     desktop.redMode = armed;
     desktop.watchProtected(armed);
   };
+  // Clippy is bundled and controlled by the persisted dashboard toggle.
+  if (process.platform === "win32")
+    clippy
+      .syncOnStartup()
+      .then((r) => {
+        if (!r.ok) console.warn(`[pocketdesk] clippy: ${r.error || "could not start"}`);
+      })
+      .catch(() => {});
   const recorder = new Recorder();
   const desktopWatchers = new Set();
   desktop.on("frame", (frame) => {

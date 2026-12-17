@@ -13,6 +13,11 @@ try {
 # so ending it without deleting it would let it respawn mid-uninstall.
 try { schtasks /End /TN "PocketDesk" 2>$null | Out-Null } catch {}
 try { schtasks /Delete /F /TN "PocketDesk" 2>$null | Out-Null } catch {}
+# Clippy is bundled with the daemon: stop and unregister its task too.
+try { schtasks /End /TN "Clippy" 2>$null | Out-Null } catch {}
+try { schtasks /Delete /F /TN "Clippy" 2>$null | Out-Null } catch {}
+try { Unregister-ScheduledTask -TaskName "Clippy" -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+Get-Process clippy -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "PocketDesk" -ErrorAction SilentlyContinue
 Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
@@ -30,6 +35,15 @@ $consoleBin = Join-Path $env:ProgramData "PocketDesk\bin"
 if (Test-Path $consoleBin) { Remove-Item -Recurse -Force $consoleBin -ErrorAction SilentlyContinue }
 
 $consoleHome = Join-Path $env:ProgramData "PocketDesk\console"
+if ($Purge) {
+    foreach ($clippyData in @(
+        (Join-Path $env:USERPROFILE ".pocketdesk\clippy"),
+        (Join-Path $consoleHome "clippy"),
+        (Join-Path $env:LOCALAPPDATA "PocketDesk\clippy")
+    )) {
+        if (Test-Path $clippyData) { Remove-Item -Recurse -Force $clippyData -ErrorAction SilentlyContinue }
+    }
+}
 if ($Purge -and (Test-Path $consoleHome)) {
     Remove-Item -Recurse -Force $consoleHome -ErrorAction SilentlyContinue
     Write-Host "removed. autostart and console endpoint gone, including the paired token (-Purge)."

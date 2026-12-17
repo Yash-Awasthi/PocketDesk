@@ -99,6 +99,7 @@ export function loadConfig() {
   cfg.connPassword = cfg.connPassword ?? null;
   cfg.controlAllowed = cfg.controlAllowed !== false;
   cfg.remoteOn = cfg.remoteOn !== false;
+  cfg.clippyEnabled = cfg.clippyEnabled === true;
   // RedMode is built in: PocketDesk has no separate standard mode, so this is always on.
   cfg.redMode = true;
   // No password means the pairing token alone is full remote control forever: worth a loud nudge
@@ -129,6 +130,7 @@ export function saveConfig(cfg) {
         connPassword: cfg.connPassword ?? null,
         controlAllowed: cfg.controlAllowed !== false,
         remoteOn: cfg.remoteOn !== false,
+        clippyEnabled: cfg.clippyEnabled === true,
         redMode: true,
         stream: { maxKbps: Number(cfg.stream?.maxKbps) || 0 },
       },

@@ -55,6 +55,9 @@ try {
     $running = @(Get-Process PocketDesk -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) +
                @(Get-NetTCPConnection -State Listen -LocalPort $uport -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })
     foreach ($id in $running | Sort-Object -Unique) { taskkill /T /F /PID $id 2>$null | Out-Null }
+    # Clippy is bundled: stop its process before replacing the daemon tree; the task is refreshed below.
+    try { schtasks /End /TN "Clippy" 2>$null | Out-Null } catch {}
+    Get-Process clippy -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 300
     $daemon = Join-Path $InstallDir "app\daemon"
     if (Test-Path $daemon) { Remove-Item -Recurse -Force $daemon }
