@@ -356,14 +356,25 @@ export function openHidDevice(pipe = HID_PIPE) {
   return new Promise((resolve) => {
     if (!IS_WIN) return resolve(null);
     const sock = net.connect(pipe);
-    const done = (v) => {
-      sock.destroy();
+    let settled = false;
+    const finish = (v, keep) => {
+      if (settled) return;
+      settled = true;
+      sock.setTimeout(0);
+      sock.removeListener("timeout", onTimeout);
+      sock.removeListener("error", onError);
+      if (!keep) sock.destroy();
       resolve(v);
     };
+    const onTimeout = () => finish(null, false);
+    const onError = () => finish(null, false);
     sock.setTimeout(1000);
-    sock.once("connect", () => done(makeDevice(sock)));
-    sock.once("timeout", () => done(null));
-    sock.once("error", () => done(null));
+    sock.once("connect", () => {
+      sock.on("error", () => {});
+      finish(makeDevice(sock), true);
+    });
+    sock.once("timeout", onTimeout);
+    sock.once("error", onError);
   });
 }
 
@@ -393,6 +404,11 @@ export class HidInputBackend {
     this._mods = 0;
     /** @type {Set<number>} held key usages */
     this._held = new Set();
+  }
+
+  /** Modifier bit for a HID keyboard usage (0xe0..0xe7), else 0. */
+  _modBit(usage) {
+    return usage >= 0xe0 && usage <= 0xe7 ? 1 << (usage - 0xe0) : 0;
   }
 
   /** The virtual-screen size absolute moves scale onto: the injected bounds, else the monitors, else a default. */
@@ -476,21 +492,26 @@ export class HidInputBackend {
         return fb ? fb.key(a) : { ok: false, error: "key_unmapped" };
       }
       const modBits = { ctrl: MOD_LCTRL, alt: MOD_LALT, shift: MOD_LSHIFT, win: MOD_LGUI };
-      let mods = this._mods;
-      for (const name of Array.isArray(a.mods) ? a.mods : []) mods |= modBits[name] || 0;
+      let callerMods = 0;
+      for (const name of Array.isArray(a.mods) ? a.mods : []) callerMods |= modBits[name] || 0;
       const press = String(a.press || "");
+      const keyMod = this._modBit(usage);
       if (press === "down") {
-        this._mods = mods;
-        this._held.add(usage);
-        await this._device.write(REPORT_KEYBOARD, keyboardReport(mods, this._heldCodes()));
+        if (keyMod) this._mods |= keyMod;
+        else this._held.add(usage);
+        await this._device.write(REPORT_KEYBOARD, keyboardReport(this._mods | callerMods, this._heldCodes()));
         return { ok: true };
       }
       if (press === "up") {
-        this._held.delete(usage);
+        if (keyMod) this._mods &= ~keyMod;
+        else this._held.delete(usage);
         await this._device.write(REPORT_KEYBOARD, keyboardReport(this._mods, this._heldCodes()));
         return { ok: true };
       }
-      await this._device.write(REPORT_KEYBOARD, keyboardReport(mods, [usage]));
+      await this._device.write(
+        REPORT_KEYBOARD,
+        keyboardReport((this._mods | callerMods | keyMod) & 0xff, keyMod ? [] : [usage]),
+      );
       await this._device.write(REPORT_KEYBOARD, keyboardReport(this._mods, this._heldCodes()));
       return { ok: true };
     } catch (e) {
@@ -532,6 +553,9 @@ export class HidInputBackend {
 
   /** Release the virtual device. */
   close() {
+    this._mods = 0;
+    this._held.clear();
+    this._buttons = 0;
     this._device.close();
   }
 }
