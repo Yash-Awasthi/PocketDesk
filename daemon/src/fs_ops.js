@@ -134,8 +134,9 @@ export async function fileOp(msg) {
   try {
     // Resolve only the parent: a rename or delete must act on a link itself, never on what it points to.
     const raw = String(msg.path || "").replace(/[\\/]+$/, "");
+    if (!raw || /^[A-Za-z]:$/.test(raw)) throw new Error("refusing to change a filesystem root");
     const base = path.basename(raw);
-    if (base === "." || base === "..") throw new Error("Path traversal not allowed");
+    if (!base || base === "." || base === "..") throw new Error("Path traversal not allowed");
     const target = assertConfined(path.join(resolvePath(path.dirname(raw)), base));
     if (target === realResolve(os.homedir())) throw new Error("refusing to change the home folder itself");
     if (op === "mkdir") {

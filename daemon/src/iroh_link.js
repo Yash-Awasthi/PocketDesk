@@ -293,10 +293,36 @@ export class IrohClient extends EventEmitter {
       // The pin, once known, is the only identity this link may talk to: a ticket alone
       // could have been swapped, while the TLS cert here authenticates the connection, not the PC.
       const expected = pin || addr.id().toString();
-      const conn = await Promise.race([
-        ep.connect(addr, [...Buffer.from(ALPN)]),
-        new Promise((_, rej) => setTimeout(() => rej(new Error("iroh connect timed out")), 15000)),
-      ]);
+      const attempt = ep.connect(addr, [...Buffer.from(ALPN)]);
+      let timer;
+      let conn;
+      try {
+        conn = await Promise.race([
+          attempt,
+          new Promise((_, rej) => {
+            timer = setTimeout(() => rej(new Error("iroh connect timed out")), 15000);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      attempt.then(
+        (late) => {
+          if (late !== conn) {
+            try {
+              late.close(BigInt(0), []);
+            } catch {}
+          }
+        },
+        () => {},
+      );
+      if (this.readyState === 3) {
+        try {
+          conn.close(BigInt(0), []);
+        } catch {}
+        return;
+      }
       if (conn.remoteId().toString() !== expected) {
         try {
           conn.close(BigInt(4003), [...Buffer.from("endpoint id mismatch")]);
@@ -307,6 +333,12 @@ export class IrohClient extends EventEmitter {
       }
       this.conn = conn;
       const bi = await conn.openBi();
+      if (this.readyState === 3) {
+        try {
+          conn.close(BigInt(0), []);
+        } catch {}
+        return;
+      }
       this._ctl = streamWriter(bi.send);
       this.readyState = 1;
       this.emit("open");
@@ -331,6 +363,9 @@ export class IrohClient extends EventEmitter {
         this.emit("message", m, m[0] === 3);
       }
     })().catch((e) => {
+      try {
+        this.conn?.close(BigInt(1006), [...Buffer.from("link error")]);
+      } catch {}
       if (this.readyState === 0) this.emit("error", e);
       this._end(1006, e?.message || "");
     });
@@ -650,6 +685,9 @@ export class IrohSocket extends EventEmitter {
   _closed(code) {
     if (this.readyState === 3) return;
     this.readyState = 3;
+    try {
+      this.conn?.close(BigInt(code), [...Buffer.from("")]);
+    } catch {}
     clearInterval(this._pingTimer);
     this._gop?.reset();
     this._audioDead = true;

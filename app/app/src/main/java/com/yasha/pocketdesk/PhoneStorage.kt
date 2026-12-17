@@ -65,8 +65,18 @@ object PhoneStorage {
                 buildJsonObject { put("ok", true); put("size", file.length()) }
             }
             "mkdir" -> buildJsonObject { put("ok", file.mkdirs() || file.isDirectory) }
-            "delete" -> buildJsonObject { put("ok", file != root() && file.deleteRecursively()) }
-            "rename" -> buildJsonObject { put("ok", file.renameTo(resolve(s("to") ?: error("rename: missing target")))) }
+            "delete" -> buildJsonObject {
+                val f = leaf(s("path") ?: "/")
+                val ok = if (java.nio.file.Files.isSymbolicLink(f.toPath())) f.delete() else f.deleteRecursively()
+                put("ok", ok)
+            }
+            "rename" -> buildJsonObject {
+                val src = leaf(s("path") ?: "/")
+                val dest = leaf(s("to") ?: error("rename: missing target"))
+                require(!java.nio.file.Files.isSymbolicLink(src.toPath())) { "cannot rename a link: ${s("path")}" }
+                require(!dest.exists() && !java.nio.file.Files.isSymbolicLink(dest.toPath())) { "target already exists" }
+                put("ok", src.renameTo(dest))
+            }
             else -> error("unknown op: ${s("op")}")
         }
     }
@@ -78,6 +88,18 @@ object PhoneStorage {
         val f = File(root(), path.trimStart('/')).canonicalFile
         require(f == root() || f.path.startsWith(root().path + File.separator)) { "outside phone storage: $path" }
         return f
+    }
+
+    /** Resolve a path without following its final component, so rename/delete act on links, not their targets. */
+    private fun leaf(path: String): File {
+        val raw = File(root(), path.trimStart('/'))
+        require(raw.canonicalFile != root()) { "refusing the storage root" }
+        require(raw.name.isNotEmpty() && raw.name != "." && raw.name != "..") { "refusing the storage root" }
+        val parent = raw.parentFile?.canonicalFile ?: root()
+        require(parent == root() || parent.path.startsWith(root().path + File.separator)) {
+            "outside phone storage: $path"
+        }
+        return File(parent, raw.name)
     }
 
     private fun rel(f: File) = "/" + f.path.removePrefix(root().path).trimStart(File.separatorChar)

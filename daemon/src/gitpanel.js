@@ -87,7 +87,7 @@ export async function gitStatus(cwd) {
   if (!r.ok) return r;
   const head = r.out.split("\n")[0] || "";
   const branchMatch = head.match(
-    /^## ([^.\s]+)(?:\.\.\.(\S+))?(?:\s+\[(?:ahead (\d+))?(?:, )?(?:behind (\d+))?\])?/,
+    /^## (.+?)(?:\.\.\.(\S+))?(?:\s+\[(?:ahead (\d+))?(?:, )?(?:behind (\d+))?\])?$/,
   );
   const files = r.out
     .split("\n")

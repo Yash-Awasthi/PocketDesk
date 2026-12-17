@@ -67,9 +67,14 @@ export default function remoteHandlers(ctx) {
   let logged = new Set();
   /** Input and clipboard writes: never view-only, never when the PC owner has paused control,
    *  and never from a socket that is not currently watching (a stopped stream keeps no control). */
+  const canControl = (ws) => access.controlAllowed && !ws._viewOnly && !ws._viewOnlyForced;
   function mayControl(ws) {
-    return access.controlAllowed && !ws._viewOnly && watching(ws);
+    return canControl(ws) && watching(ws);
   }
+  const stopFrameStreamFor = (ws) => {
+    if ([...desktopWatchers].some((w) => w._clientId === ws._clientId)) return {};
+    return desktop.stopFrameStream(ws._clientId || "anon");
+  };
   // The PC owner flipping "allow control" off drops every live controller to view-only at once.
   if (access)
     access.onControlChange = (on) => {
@@ -77,7 +82,7 @@ export default function remoteHandlers(ctx) {
         if (!on) {
           w._viewOnly = true;
           release(w);
-        } else if (!w._viewOnlyForced) w._viewOnly = false;
+        } else if (!w._viewOnlyForced) w._viewOnly = !!w._requestedViewOnly;
         send(w, { type: "control_allowed", allowed: on, viewOnly: !!w._viewOnly });
       }
     };
@@ -107,7 +112,15 @@ export default function remoteHandlers(ctx) {
   return {
     // ── Real desktop control (AnyDesk-style: watch + full input) ─────────
     async desktop_start(ws, msg) {
-      ws._viewOnly = !!msg.viewOnly || !!ws._viewOnlyForced || !access.controlAllowed;
+      ws._requestedViewOnly = !!msg.viewOnly;
+      ws._viewOnly = ws._requestedViewOnly || !!ws._viewOnlyForced || !access.controlAllowed;
+      if (ws._viewOnly) release(ws);
+      if (videoWatchers.delete(ws)) {
+        applyCap();
+        if (!videoWatchers.size) video.stop();
+      }
+      if (desktopWatchers.delete(ws)) stopFrameStreamFor(ws);
+      if (audioListeners.delete(ws)) syncAudio();
       // Codecs the phone can decode, best first (av1, hevc, h264); older clients send none and get H.264.
       ws._codecs = Array.isArray(msg.codecs)
         ? msg.codecs.filter((c) => ["av1", "hevc", "h264"].includes(c))
@@ -116,12 +129,7 @@ export default function remoteHandlers(ctx) {
       // Audio-only for a poor link: no encoder and no still frames, just the PC's sound.
       if (msg.audioOnly === true || msg.mode === "audio") {
         ws._audio = true;
-        if (videoWatchers.delete(ws)) {
-          applyCap();
-          if (!videoWatchers.size) video.stop();
-        }
-        desktopWatchers.delete(ws);
-        desktop.stopFrameStream(ws._clientId || "anon");
+        release(ws);
         audioListeners.add(ws);
         if (!ws._audioHooked) {
           ws._audioHooked = true;
@@ -151,6 +159,16 @@ export default function remoteHandlers(ctx) {
       if (msg.video && typeof ws.bufferedAmount === "number") {
         videoWatchers.add(ws);
         ws._needKey = true;
+        if (!ws._videoCloseHooked) {
+          ws._videoCloseHooked = true;
+          ws.once?.("close", () => {
+            videoWatchers.delete(ws);
+            applyCap();
+            if (!videoWatchers.size) video.stop();
+            syncCursor();
+            syncAudio();
+          });
+        }
         video.setPreset(msg.preset);
         // One encoder serves everyone, so only codecs every current viewer decodes are on the table.
         video.setCodecs(sharedCodecs());
@@ -168,16 +186,6 @@ export default function remoteHandlers(ctx) {
         applyCap();
         const encoder = video.running ? await video.restart() : await video.start();
         if (encoder) {
-          if (!ws._videoCloseHooked) {
-            ws._videoCloseHooked = true;
-            ws.once?.("close", () => {
-              videoWatchers.delete(ws);
-              applyCap();
-              if (!videoWatchers.size) video.stop();
-              syncCursor();
-              syncAudio();
-            });
-          }
           // A chosen screen starts with the pointer in its middle, so it is never left on a screen out of view.
           if (mayControl(ws) && video.monitor) {
             const to = centerFor(video.monitor, await desktop.pointer(), ws._monitor);
@@ -208,16 +216,18 @@ export default function remoteHandlers(ctx) {
       const r = await desktop.startFrameStream(ws._clientId || "anon", stillQuality);
       // Pointing by fraction needs to know what the still frames show.
       if (r.ok && !desktop.monitorList) await desktop.monitors();
+      const openSocket = ws.readyState === undefined || ws.readyState === 1;
       // A repeat start from the same socket must not stack another close listener.
-      if (r.ok && !desktopWatchers.has(ws)) {
+      if (r.ok && openSocket && !desktopWatchers.has(ws)) {
         desktopWatchers.add(ws);
         ws.once?.("close", () => {
           desktopWatchers.delete(ws);
           // A reconnect under the same clientId may already own the stream.
-          if (![...desktopWatchers].some((w) => w._clientId === ws._clientId))
-            desktop.stopFrameStream(ws._clientId || "anon");
+          stopFrameStreamFor(ws);
           syncCursor();
         });
+      } else if (r.ok && !openSocket) {
+        stopFrameStreamFor(ws);
       }
       syncCursor();
       // No H.264 here (relay, or a host without an encoder): the client renders the pushed JPEG
@@ -250,11 +260,11 @@ export default function remoteHandlers(ctx) {
     },
     /** Name one screen; the capture order behind the indices never changes. */
     async desktop_monitor_rename(ws, msg) {
-      if (!access.controlAllowed)
+      if (!canControl(ws))
         return send(ws, {
           type: "desktop_monitor_rename",
           ok: false,
-          error: "control is paused on the PC",
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
         });
       const r = await desktop.monitors();
       const monitors = r.ok ? r.monitors : [];
@@ -278,11 +288,11 @@ export default function remoteHandlers(ctx) {
     },
     /** Reorder the screens as the hub draws them; capture indices and streams stay as they are. */
     async desktop_monitor_order(ws, msg) {
-      if (!access.controlAllowed)
+      if (!canControl(ws))
         return send(ws, {
           type: "desktop_monitor_order",
           ok: false,
-          error: "control is paused on the PC",
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
         });
       const r = await desktop.monitors();
       const monitors = r.ok ? r.monitors : [];
@@ -319,7 +329,7 @@ export default function remoteHandlers(ctx) {
       if (videoWatchers.delete(ws)) applyCap();
       if (!videoWatchers.size) video.stop();
       desktopWatchers.delete(ws);
-      const r = desktop.stopFrameStream(ws._clientId || "anon");
+      const r = stopFrameStreamFor(ws);
       syncAudio();
       syncCursor();
       send(ws, { type: "desktop_stopped", ...r });
@@ -402,8 +412,12 @@ export default function remoteHandlers(ctx) {
     },
     /** Handoff from the phone: a link opens in this PC's browser, other text lands on its clipboard. */
     async handoff(ws, msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "handoff", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "handoff",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       const text = String(msg.text ?? "")
         .trim()
         .slice(0, 200_000);
@@ -447,8 +461,12 @@ export default function remoteHandlers(ctx) {
     },
     /** The phone's Deck: one shortcut or media key, without the desktop open. Paused control still refuses. */
     async deck_key(ws, msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "deck_result", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "deck_result",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       const r = await desktop.inputKey({
         key: msg.key,
         modifiers: Array.isArray(msg.modifiers) ? msg.modifiers : [],
@@ -457,8 +475,12 @@ export default function remoteHandlers(ctx) {
     },
     /** The phone's Remote (touchpad, air mouse, presenter, voice typing) without the desktop open. */
     async remote_input(ws, msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "remote_result", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "remote_result",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       const button = ["left", "right", "middle"].includes(msg.button) ? msg.button : "left";
       let r;
       if (msg.kind === "move") {
@@ -483,6 +505,12 @@ export default function remoteHandlers(ctx) {
     },
     async clipboard_get(ws, _msg) {
       if (!watching(ws)) return send(ws, { type: "clipboard", ok: false, error: "open the desktop first" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clipboard",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "clipboard", ...(await desktop.clipboardRead()) });
     },
     /** text, png (base64) or files (paths on the PC, e.g. just uploaded); paste presses Ctrl+V after. */
@@ -519,13 +547,21 @@ export default function remoteHandlers(ctx) {
     // clippy: keystroke recorder that captures Ctrl+C (foreground window + system clipboard) into
     // clippy_capture.json; PocketDesk pushes that text to the system clipboard so Ctrl+V outside a game...
     async clippy_start(ws, _msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "clippy_start_ok", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clippy_start_ok",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "clippy_start_ok", ...(await clippy.start()) });
     },
     async clippy_stop(ws, _msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "clippy_stop_ok", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clippy_stop_ok",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "clippy_stop_ok", ...(await clippy.stop()) });
     },
     async clippy_status(ws, _msg) {
@@ -533,15 +569,23 @@ export default function remoteHandlers(ctx) {
     },
     /** Choose where clippy stores capture + history. Empty dir resets to the exe folder. */
     async clippy_setdir(ws, msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "clippy_setdir_ok", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clippy_setdir_ok",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "clippy_setdir_ok", ...(await clippy.setDir(msg.dir)) });
     },
     /** One-time elevated install of the Clippy scheduled task (UAC prompt). After this,
      *  clippy_start runs it with full administrator privileges. */
     async clippy_install(ws, _msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "clippy_install_ok", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clippy_install_ok",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       send(ws, { type: "clippy_install_ok", ...(await clippy.install()) });
     },
     /** Latest Ctrl+C capture, on demand. */
@@ -551,8 +595,12 @@ export default function remoteHandlers(ctx) {
     /** Push the most recent clippy capture onto the PC's system clipboard,
      *  and optionally press Ctrl+V so the active window pastes it at once. */
     async clippy_paste(ws, msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced)
-        return send(ws, { type: "clippy_paste_ok", ok: false, error: "control is paused on the PC" });
+      if (!canControl(ws))
+        return send(ws, {
+          type: "clippy_paste_ok",
+          ok: false,
+          error: !access.controlAllowed ? "control is paused on the PC" : "view only",
+        });
       const c = await clippy.latest(msg.at);
       if (!c.ok) return send(ws, { type: "clippy_paste_ok", ok: false, error: c.error });
       const body = c.typed || c.text;

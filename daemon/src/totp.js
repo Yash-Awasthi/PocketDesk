@@ -39,13 +39,12 @@ export function code(secret, step) {
 
 /** Accepts the current code or one step either side, each step at most once. */
 export function check(secret, given, now = Date.now()) {
+  const input = String(given || "");
+  if (!/^\d{6}$/.test(input)) return false;
   const step = Math.floor(now / 30000);
   for (const s of [step - 1, step, step + 1]) {
     const c = code(secret, s);
-    if (
-      String(given || "").length === 6 &&
-      crypto.timingSafeEqual(Buffer.from(c), Buffer.from(String(given)))
-    ) {
+    if (crypto.timingSafeEqual(Buffer.from(c), Buffer.from(input))) {
       if (used.get(secret) >= s) return false;
       used.set(secret, s);
       return true;
@@ -115,7 +114,8 @@ export function recover(given) {
   if (!f?.secret || !Array.isArray(f.recovery) || !f.recovery.length) return false;
   const h = Buffer.from(hash(normCode(given)));
   const hit = f.recovery.some(
-    (x) => typeof x === "string" && x.length === h.length && crypto.timingSafeEqual(Buffer.from(x), h),
+    (x) =>
+      typeof x === "string" && Buffer.byteLength(x) === h.length && crypto.timingSafeEqual(Buffer.from(x), h),
   );
   if (!hit) return false;
   fs.rmSync(FILE, { force: true });

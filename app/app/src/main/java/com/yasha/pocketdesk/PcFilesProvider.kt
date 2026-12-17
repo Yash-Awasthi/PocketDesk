@@ -63,12 +63,16 @@ class PcFilesProvider : DocumentsProvider() {
         parentId == HOME || documentId.startsWith(parentId.trimEnd('/', '\\') + sep(parentId))
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
-        val ctx = context!!
-        val cache = File(File(ctx.cacheDir, "pcfiles").apply { mkdirs() }, documentId.hashCode().toUInt().toString(16) + "-" + split(documentId).second)
+        val cache = cacheFile(documentId)
         val writing = mode.contains('w')
-        if (!writing || mode.contains('r') || mode.contains('a')) {
-            if (!fetch(documentId, cache) && !writing) throw FileNotFoundException("could not read $documentId from the PC")
-        } else cache.writeBytes(ByteArray(0))
+        val readsExisting = mode.contains('r') || mode.contains('a')
+        if (readsExisting) {
+            if (!fetch(documentId, cache)) throw FileNotFoundException("could not read $documentId from the PC")
+        } else if (writing) {
+            cache.writeBytes(ByteArray(0))
+        } else if (!fetch(documentId, cache)) {
+            throw FileNotFoundException("could not read $documentId from the PC")
+        }
         val pfdMode = ParcelFileDescriptor.parseMode(mode)
         if (!writing) return ParcelFileDescriptor.open(cache, pfdMode)
         // Written files go up to the PC once the app closes them.
@@ -77,13 +81,19 @@ class PcFilesProvider : DocumentsProvider() {
         }
     }
 
+    private fun cacheFile(documentId: String): File {
+        val name = split(documentId).second
+        val ext = name.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 10 && it.all(Char::isLetterOrDigit) }?.let { ".$it" } ?: ""
+        return File(File(context!!.cacheDir, "pcfiles").apply { mkdirs() }, documentId.hashCode().toUInt().toString(16) + ext)
+    }
+
     override fun createDocument(parentId: String, mimeType: String, displayName: String): String {
         val path = child(if (parentId == HOME) list(HOME).path else parentId, displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
         if (mimeType == Document.MIME_TYPE_DIR) op("mkdir", path) else {
             val done = java.util.concurrent.CountDownLatch(1)
             var err: String? = null
             Link.client.uploadFile(path, { java.io.ByteArrayInputStream(ByteArray(0)) }, 0, {}) { err = it; done.countDown() }
-            done.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (!done.await(20, java.util.concurrent.TimeUnit.SECONDS)) throw FileNotFoundException("the PC did not answer")
             err?.let { throw FileNotFoundException(it) }
         }
         notifyChanged(parentId)
@@ -117,13 +127,40 @@ class PcFilesProvider : DocumentsProvider() {
     }
 
     private fun fetch(path: String, into: File): Boolean {
+        val tmp = File(into.parentFile, into.name + ".part-" + System.nanoTime())
+        tmp.delete()
         val done = java.util.concurrent.CountDownLatch(1)
         var ok = false
-        into.outputStream().use { out ->
-            Link.client.downloadFile(path, out::write, { _, _ -> }) { err -> ok = err == null; done.countDown() }
-            done.await(10, java.util.concurrent.TimeUnit.MINUTES)
+        var closed = false
+        var failed = false
+        val lock = Any()
+        try {
+            tmp.outputStream().use { out ->
+                Link.client.downloadFile(path, { bytes ->
+                    synchronized(lock) {
+                        if (!closed) runCatching { out.write(bytes) }.onFailure { failed = true }
+                    }
+                }, { _, _ -> }) { err -> ok = err == null; done.countDown() }
+                if (!done.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
+                    Link.client.cancelDownload(path)
+                    ok = false
+                }
+                synchronized(lock) { closed = true }
+            }
+            if (!ok || failed) {
+                tmp.delete()
+                return false
+            }
+            if (into.exists()) into.delete()
+            if (!tmp.renameTo(into)) {
+                tmp.copyTo(into, overwrite = true)
+                tmp.delete()
+            }
+            return true
+        } catch (e: Exception) {
+            tmp.delete()
+            return false
         }
-        return ok
     }
 
     private fun notifyChanged(parent: String) =

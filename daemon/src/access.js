@@ -46,10 +46,14 @@ export function createAccess(cfg) {
     verifyPassword(plain) {
       const rec = cfg.connPassword;
       if (!rec) return true;
-      if (typeof plain !== "string" || !plain) return false;
-      const want = Buffer.from(rec.key, "hex");
-      const got = crypto.scryptSync(plain, Buffer.from(rec.salt, "hex"), 32);
-      return got.length === want.length && crypto.timingSafeEqual(got, want);
+      if (typeof plain !== "string" || !plain || typeof rec !== "object") return false;
+      try {
+        const want = Buffer.from(String(rec.key || ""), "hex");
+        const got = crypto.scryptSync(plain, Buffer.from(String(rec.salt || ""), "hex"), 32);
+        return want.length === 32 && got.length === want.length && crypto.timingSafeEqual(got, want);
+      } catch {
+        return false;
+      }
     },
   };
 }

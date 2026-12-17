@@ -264,10 +264,20 @@ function editors() {
   })).filter((e) => fs.existsSync(e.user));
 }
 
+const BAD_PATHS = new Set(["__proto__", "constructor", "prototype"]);
+
 /** Copilot keeps each chat as a log: kind 0 sets the whole state, 1 sets a path, 2 appends at a path (from index i), 3 deletes. */
 export function replayChatLog(text) {
   let state = null;
-  const at = (k) => k.slice(0, -1).reduce((o, key) => (o[key] ??= typeof key === "number" ? [] : {}), state);
+  const at = (k) => {
+    let o = state;
+    for (const key of k.slice(0, -1)) {
+      if (BAD_PATHS.has(String(key)) || !o || typeof o !== "object") return null;
+      if (o[key] == null) o[key] = typeof key === "number" ? [] : {};
+      o = o[key];
+    }
+    return o;
+  };
   for (const op of text.split("\n").map(parseLine)) {
     if (!op) continue;
     if (op.kind === 0) {
@@ -276,7 +286,9 @@ export function replayChatLog(text) {
     }
     if (!state || !Array.isArray(op.k) || !op.k.length) continue;
     const parent = at(op.k);
+    if (!parent || typeof parent !== "object") continue;
     const last = op.k.at(-1);
+    if (BAD_PATHS.has(String(last))) continue;
     if (op.kind === 1) parent[last] = op.v;
     else if (op.kind === 2) {
       const arr = Array.isArray(parent[last]) ? parent[last] : (parent[last] = []);

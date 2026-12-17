@@ -84,6 +84,8 @@ class WsClient(
     /** (entry url, iroh://ticket) when the PC reports an iroh address the saved entry lacks or has stale. */
     var irohUpdate by mutableStateOf<Pair<String, String>?>(null)
         private set
+    fun clearIssuedToken(value: Pair<String, String>) { if (issuedToken == value) issuedToken = null }
+    fun clearIrohUpdate(value: Pair<String, String>) { if (irohUpdate == value) irohUpdate = null }
 
     // ── Auto-reconnect (client-kt/krossbow backoff + cc-pocket since-reattach) ──
     private var lastToken: String? = null
@@ -411,12 +413,14 @@ class WsClient(
     private fun open(url: String) {
         collectingTm = null
         serverCaps = emptySet()
+        socket.getAndSet(null)?.cancel()
+        irohLink.getAndSet(null)?.close()
         if (url.startsWith("iroh://")) {
             lateinit var link: IrohLink
             link = IrohLink(url.removePrefix("iroh://"),
                 onText = { text -> if (irohLink.get() === link) handle(text) { irohLink.get() === link } },
                 onVideo = { pkt -> if (irohLink.get() === link) onVideoPacket(pkt) },
-                onPath = { p -> if (irohLink.get() === link) route = "iroh $p" },
+                onPath = { p -> if (irohLink.get() === link) onMain { if (irohLink.get() === link) route = "iroh $p" } },
                 onClosed = { code, reason ->
                     // Only the current link's end counts; an old one closing must not stop the new keepalive.
                     if (irohLink.compareAndSet(link, null)) onMain {
@@ -428,6 +432,7 @@ class WsClient(
                             totpNeeded = code == 4011
                             passwordNeeded = code == 4012
                             status = Status.Disconnected
+                            failTransfers(lastError ?: "refused by server")
                         } else {
                             lastError = reason
                             scheduleReconnect()
@@ -531,10 +536,12 @@ class WsClient(
     private fun pauseTransfers() { paused = true }
 
     private fun resumeTransfers() {
-        if (!paused) return
         paused = false
         for (t in transfers.values.toList()) when (t) {
-            is Transfer.Download -> readFileChunk(t.path, t.received)
+            is Transfer.Download -> if (!readFileChunk(t.path, t.received)) {
+                transfers.remove(t.path)
+                t.onDone("not connected")
+            }
             is Transfer.Upload -> if (!t.resume(this)) transfers.remove(t.path)
         }
     }
@@ -583,6 +590,7 @@ class WsClient(
                     totpNeeded = code == 4011
                     passwordNeeded = code == 4012
                     status = Status.Disconnected
+                    failTransfers(lastError ?: "refused by server")
                     return@onMain
                 }
                 scheduleReconnect()
@@ -907,8 +915,20 @@ class WsClient(
             mainHandler.post { downloadFile(remotePath, sink, onProgress, onDone) }
             return
         }
-        transfers[remotePath] = Transfer.Download(remotePath, sink, onProgress, onDone)
-        readFileChunk(remotePath, 0)
+        val t = Transfer.Download(remotePath, sink, onProgress, onDone)
+        transfers[remotePath] = t
+        if (!readFileChunk(remotePath, 0)) {
+            transfers.remove(remotePath)
+            onDone("not connected")
+        }
+    }
+
+    fun cancelDownload(remotePath: String) {
+        if (android.os.Looper.myLooper() !== android.os.Looper.getMainLooper()) {
+            mainHandler.post { cancelDownload(remotePath) }
+            return
+        }
+        transfers.remove(remotePath)
     }
 
     /** Streams [source] up in base64 chunks; waits for each ack before the next. */
@@ -930,7 +950,7 @@ class WsClient(
         }
         val up = Transfer.Upload(remotePath, stream, openSource, sizeHint, onProgress, onDone)
         transfers[remotePath] = up
-        up.sendNext(this)
+        if (!up.sendNext(this)) transfers.remove(remotePath)
     }
 
     private fun onFChunk(m: JsonObject) {
@@ -943,10 +963,24 @@ class WsClient(
             return
         }
         val data = str(m, "data") ?: ""
-        val bytes = java.util.Base64.getDecoder().decode(data)
         // A chunk asked for before the link dropped can still arrive after the resume asked again.
         if ((num(m, "offset") ?: 0L) != t.received) return
-        if (bytes.isNotEmpty()) t.sink(bytes)
+        val bytes = try {
+            java.util.Base64.getDecoder().decode(data)
+        } catch (e: Exception) {
+            transfers.remove(path)
+            t.onDone("bad file chunk")
+            return
+        }
+        if (bytes.isNotEmpty()) {
+            try {
+                t.sink(bytes)
+            } catch (e: Exception) {
+                transfers.remove(path)
+                t.onDone(e.message ?: "write failed")
+                return
+            }
+        }
         val done = bool(m, "eof") ?: false
         val at = (num(m, "offset") ?: 0L) + bytes.size
         t.received = at
@@ -954,8 +988,9 @@ class WsClient(
         if (done) {
             transfers.remove(path)
             t.onDone(null)
-        } else {
-            readFileChunk(path, at)
+        } else if (!readFileChunk(path, at)) {
+            transfers.remove(path)
+            t.onDone("not connected")
         }
     }
 
@@ -1006,7 +1041,11 @@ class WsClient(
                 // An empty file still has to exist on the PC.
                 if (n <= 0 && offset == 0L && !createdEmpty) {
                     createdEmpty = true
-                    ws.writeFileChunk(path, "", append = false)
+                    if (!ws.writeFileChunk(path, "", append = false)) {
+                        onDone("not connected")
+                        close()
+                        return false
+                    }
                     return true
                 }
                 if (n <= 0) {
@@ -1016,7 +1055,11 @@ class WsClient(
                 }
                 val b64 = java.util.Base64.getEncoder().encodeToString(if (n == buf.size) buf else buf.copyOf(n))
                 offset += n
-                ws.writeFileChunk(path, b64, append = offset > n)
+                if (!ws.writeFileChunk(path, b64, append = offset > n)) {
+                    onDone("not connected")
+                    close()
+                    return false
+                }
                 onProgress(offset)
                 return true
             }

@@ -70,6 +70,7 @@ class ShareService : Service() {
         }
         encoder = enc
         PhoneShare.started(size.first, size.second)
+        enc.keyframe()
         display = p.createVirtualDisplay("PocketDesk", size.first, size.second, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, enc.surface, null, null)
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayChanged, main)

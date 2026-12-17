@@ -49,7 +49,7 @@ export default {
   _log(event, data) {
     const line = logbook.record(event, data);
     try {
-      if (this._file) logbook.appendLine(this._file, line);
+      if (this._dir) logbook.appendLine(logbook.dailyFile(this._dir), line);
     } catch {
       /* a full disk must not stop the daemon */
     }

@@ -123,7 +123,8 @@ export default function sshHandlers(ctx) {
         maxSessions: Number(msg.maxSessions) || 3,
         isAdmin: !!msg.isAdmin,
       });
-      send(ws, { type: "sshserver_user_added", ok: true, user });
+      const usr = user ? (({ passwordHash, ...safe }) => safe)(user) : user;
+      send(ws, { type: "sshserver_user_added", ok: true, user: usr });
     },
     async sshserver_user_list(ws, _msg) {
       // passwordHash never leaves the daemon: it is a scrypt hash, but
@@ -203,7 +204,20 @@ export default function sshHandlers(ctx) {
     },
     async profile_update(ws, msg) {
       try {
-        const profile = mpc.updateProfile(String(msg.id ?? ""), msg.updates ?? {});
+        const u =
+          msg.updates && typeof msg.updates === "object" && !Array.isArray(msg.updates) ? msg.updates : {};
+        const updates = {};
+        if (typeof u.name === "string") updates.name = u.name;
+        if (typeof u.host === "string") updates.host = u.host;
+        if (Number.isFinite(Number(u.port))) updates.port = Number(u.port);
+        if (typeof u.username === "string") updates.username = u.username;
+        if (Array.isArray(u.protocols)) updates.protocols = u.protocols.filter((x) => typeof x === "string");
+        if (typeof u.authMethod === "string") updates.authMethod = u.authMethod;
+        if (typeof u.keyId === "string" || u.keyId === null) updates.keyId = u.keyId;
+        if (typeof u.color === "string") updates.color = u.color;
+        if (Array.isArray(u.tags)) updates.tags = u.tags.filter((x) => typeof x === "string");
+        if (typeof u.notes === "string") updates.notes = u.notes;
+        const profile = mpc.updateProfile(String(msg.id ?? ""), updates);
         send(ws, { type: "profile_updated", ok: true, profile });
       } catch (e) {
         send(ws, { type: "profile_updated", ok: false, error: e.message });

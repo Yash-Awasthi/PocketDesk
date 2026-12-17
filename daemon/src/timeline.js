@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { configDir } from "./config.js";
+import { writeFileAtomic } from "./atomic_write.js";
 
 const FILE = path.join(configDir, "timeline.jsonl");
 const KEEP_MS = 7 * 24 * 3600_000;
@@ -37,7 +38,7 @@ function save() {
   saveTimer = setTimeout(() => {
     try {
       fs.mkdirSync(configDir, { recursive: true });
-      fs.writeFileSync(FILE, items.map((e) => JSON.stringify(e)).join("\n") + "\n", { mode: 0o600 });
+      writeFileAtomic(FILE, items.map((e) => JSON.stringify(e)).join("\n") + "\n", { mode: 0o600 });
     } catch {}
   }, 1000);
   saveTimer.unref?.();
@@ -78,6 +79,8 @@ export function list({ q = "", kind = "", limit = 300 } = {}) {
 
 export function clear() {
   items = [];
+  clearTimeout(saveTimer);
+  saveTimer = null;
   try {
     fs.rmSync(FILE, { force: true });
   } catch {}

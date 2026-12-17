@@ -66,9 +66,7 @@ function _reap() {
     }
     // Idle reaper (persistent-terminal-api pattern): kill live sessions idle too long.
     if (IDLE_KILL_MS > 0 && s.exitCode === null && now - s.lastActivity > IDLE_KILL_MS) {
-      try {
-        s.pty.kill();
-      } catch {}
+      kill(id);
       s.exitCode = -1;
       s.endedAt = now;
       s.subs.clear();
@@ -112,6 +110,7 @@ export function create({ harnessId, bin, cwd, args = [] }, broadcast) {
       } catch {}
       oldestDead[1].subs.clear();
       sessions.delete(oldestDead[0]);
+      sessionEvents.emit("gone", { id: oldestDead[0] });
     } else {
       // All sessions are live — can't create without exceeding the cap.
       throw new Error(`Session limit reached (${MAX_SESSIONS} active). Kill a session first.`);

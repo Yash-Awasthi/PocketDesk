@@ -41,7 +41,7 @@ export function init(fire) {
   load();
   // Drop one-shot jobs that fired while the daemon was down; reset running ones.
   const now = Date.now();
-  jobs = jobs.filter((j) => j.kind !== "once" || j.nextRunAt > now);
+  jobs = jobs.filter((j) => j.kind !== "once" || j.nextRunAt > now || (j.runCount ?? 0) === 0);
   for (const j of jobs) j.running = false;
   save();
   if (!timer) {
@@ -87,23 +87,27 @@ function sweep() {
 export function schedule({ chatId, text, kind = "interval", intervalMs, delayMs, maxRuns = 0 }) {
   const k = ["interval", "once", "count"].includes(kind) ? kind : "interval";
   const now = Date.now();
+  const delayMs_ = Math.max(0, Number(delayMs) || 0);
+  const intervalMs_ = Math.max(MIN_INTERVAL_MS, Number(intervalMs) || MIN_INTERVAL_MS);
   const job = {
     id: "job_" + crypto.randomBytes(6).toString("hex"),
     chatId: String(chatId ?? ""),
     text: String(text ?? ""),
     kind: k,
-    intervalMs: Math.max(MIN_INTERVAL_MS, Number(intervalMs) || MIN_INTERVAL_MS),
+    intervalMs: intervalMs_,
+    delayMs: delayMs_,
     maxRuns: Math.max(0, Number(maxRuns) || 0),
     runCount: 0,
     paused: false,
     done: false,
     running: false,
     createdAt: now,
-    nextRunAt:
-      k === "once"
-        ? now + Math.max(0, Number(delayMs) || 0)
-        : now + Math.max(MIN_INTERVAL_MS, Number(intervalMs) || MIN_INTERVAL_MS),
+    nextRunAt: k === "once" ? now + delayMs_ : now + intervalMs_,
   };
+  while (jobs.length >= MAX_RUNS) {
+    const doneIdx = jobs.findIndex((j) => j.done);
+    jobs.splice(doneIdx >= 0 ? doneIdx : 0, 1);
+  }
   jobs.push(job);
   persist();
   return job;
@@ -129,7 +133,11 @@ export function resume(id) {
   const j = get(id);
   if (!j) return null;
   j.paused = false;
-  j.nextRunAt = Date.now() + Math.max(MIN_INTERVAL_MS, Number(j.intervalMs) || MIN_INTERVAL_MS);
+  j.nextRunAt =
+    Date.now() +
+    (j.kind === "once"
+      ? Math.max(0, Number(j.delayMs) || 0)
+      : Math.max(MIN_INTERVAL_MS, Number(j.intervalMs) || MIN_INTERVAL_MS));
   persist();
   return j;
 }

@@ -60,7 +60,7 @@ export default function systemHandlers(ctx) {
     async approve(ws, msg) {
       const p = proposals.approve(msg.id);
       if (p) {
-        if (msg.all === true) toolApproval.trust(p.detail?.agentSession);
+        if (msg.all === true && p.detail?.hook === true) toolApproval.trust(p.detail.agentSession);
         plugins.callHook("onProposalApproved", ws, p);
       } else {
         send(ws, { type: "error", message: `proposal ${msg.id} not found or already decided` });

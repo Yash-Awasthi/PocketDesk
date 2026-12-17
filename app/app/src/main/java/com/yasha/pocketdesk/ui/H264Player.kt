@@ -48,7 +48,14 @@ class H264Player(
     private fun run() {
         while (running) {
             mime = wantMime
-            val codec = try { MediaCodec.createDecoderByType(mime) } catch (_: Exception) { return }
+            val codec = try { MediaCodec.createDecoderByType(mime) } catch (_: Exception) {
+                if (!running) return
+                needConfig = false
+                lost()
+                if (++failures > MAX_FAILURES) return
+                try { Thread.sleep(200L * failures) } catch (_: InterruptedException) { return }
+                continue
+            }
             try {
                 val format = MediaFormat.createVideoFormat(mime, 1920, 1080)
                 if (Build.VERSION.SDK_INT >= 30) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)

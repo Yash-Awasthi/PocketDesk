@@ -68,7 +68,9 @@ class IrohLink(
                 scope.launch { acceptVideo(c) }
                 scope.launch {
                     while (true) {
-                        c.paths().firstOrNull { it.isSelected }?.let { onPath("${if (it.isRelay) "relayed" else "direct"} ${it.rttMs} ms") }
+                        runCatching {
+                            c.paths().firstOrNull { it.isSelected }?.let { onPath("${if (it.isRelay) "relayed" else "direct"} ${it.rttMs} ms") }
+                        }
                         kotlinx.coroutines.delay(3000)
                     }
                 }
@@ -105,7 +107,7 @@ class IrohLink(
     }
 
     private val uploads = Channel<ByteArray>(Channel.UNLIMITED)
-    private var uploading = false
+    private val uploading = AtomicBoolean(false)
     /** Video bytes queued but not yet written, so a slow link can skip to the next keyframe. */
     val uploadBacklog = java.util.concurrent.atomic.AtomicLong()
 
@@ -115,54 +117,61 @@ class IrohLink(
      */
     fun sendVideo(pkt: ByteArray): Boolean {
         if (closed.get()) return false
-        if (!uploading) {
-            uploading = true
+        if (uploading.compareAndSet(false, true)) {
             scope.launch {
                 var gop = 0
                 val configs = HashMap<Int, ByteArray>()
                 val streams = HashMap<Int, computer.iroh.SendStream>()
-                for (first in uploads) {
-                    val batch = ArrayList<ByteArray>()
-                    batch.add(first)
-                    uploadBacklog.addAndGet(-first.size.toLong())
-                    while (true) {
-                        val next = uploads.tryReceive().getOrNull() ?: break
-                        batch.add(next)
-                        uploadBacklog.addAndGet(-next.size.toLong())
-                    }
-                    val pending = HashMap<Int, ByteArrayOutputStream>()
-                    val strict = HashSet<Int>()
-                    suspend fun flush(slot: Int) {
-                        val out = pending.remove(slot) ?: return
-                        val s = streams[slot] ?: return
-                        val bytes = out.toByteArray()
-                        if (slot in strict) s.writeAll(bytes) else runCatching { s.writeAll(bytes) }
-                    }
-                    for (p in batch) {
-                        val slot = p[0].toInt() shr 2
-                        when (p[0].toInt() and 3) {
-                            0 -> configs[slot] = p
-                            1 -> {
-                                if (slot in pending) flush(slot)
-                                strict.remove(slot)
-                                // Finished, then its native handle freed: a keyframe a second would otherwise leak one each.
-                                streams.remove(slot)?.let { old -> runCatching { old.finish() }; runCatching { old.close() } }
-                                conn?.openUni()?.also { s ->
-                                    val out = ByteArrayOutputStream()
-                                    appendU32(out, ++gop)
-                                    configs[slot]?.let { appendFrame(out, it) }
-                                    appendFrame(out, p)
-                                    pending[slot] = out
-                                    strict.add(slot)
-                                    streams[slot] = s
+                try {
+                    for (first in uploads) {
+                        val batch = ArrayList<ByteArray>()
+                        batch.add(first)
+                        uploadBacklog.addAndGet(-first.size.toLong())
+                        while (true) {
+                            val next = uploads.tryReceive().getOrNull() ?: break
+                            batch.add(next)
+                            uploadBacklog.addAndGet(-next.size.toLong())
+                        }
+                        val pending = HashMap<Int, ByteArrayOutputStream>()
+                        val strict = HashSet<Int>()
+                        suspend fun flush(slot: Int) {
+                            val out = pending.remove(slot) ?: return
+                            val s = streams[slot] ?: return
+                            val bytes = out.toByteArray()
+                            if (slot in strict) s.writeAll(bytes) else runCatching { s.writeAll(bytes) }
+                        }
+                        for (p in batch) {
+                            val slot = p[0].toInt() shr 2
+                            when (p[0].toInt() and 3) {
+                                0 -> configs[slot] = p
+                                1 -> {
+                                    if (slot in pending) flush(slot)
+                                    strict.remove(slot)
+                                    // Finished, then its native handle freed: a keyframe a second would otherwise leak one each.
+                                    streams.remove(slot)?.let { old -> runCatching { old.finish() }; runCatching { old.close() } }
+                                    conn?.openUni()?.also { s ->
+                                        val out = ByteArrayOutputStream()
+                                        appendU32(out, ++gop)
+                                        configs[slot]?.let { appendFrame(out, it) }
+                                        appendFrame(out, p)
+                                        pending[slot] = out
+                                        strict.add(slot)
+                                        streams[slot] = s
+                                    }
+                                }
+                                else -> if (slot in streams) {
+                                    appendFrame(pending.getOrPut(slot) { ByteArrayOutputStream() }, p)
                                 }
                             }
-                            else -> if (slot in streams) {
-                                appendFrame(pending.getOrPut(slot) { ByteArrayOutputStream() }, p)
-                            }
                         }
+                        for (slot in pending.keys.toList()) flush(slot)
                     }
-                    for (slot in pending.keys.toList()) flush(slot)
+                } finally {
+                    for (s in streams.values) {
+                        runCatching { s.finish() }
+                        runCatching { s.close() }
+                    }
+                    uploading.set(false)
                 }
             }
         }
@@ -235,7 +244,9 @@ class IrohLink(
 
     private fun finish(code: Int?, reason: String) {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { conn?.close(1006L, reason.take(80).toByteArray()) }
         outbox.close()
+        uploads.close()
         scope.cancel()
         onClosed(code, reason)
     }

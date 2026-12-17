@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { ensureTools, findAdb, serverPath } from "../phone_adb/tools.js";
 import { Adb } from "../phone_adb/adb.js";
 import { startAdbQr } from "../phone_adb/adbqr.js";
@@ -102,6 +103,27 @@ const CHATS = new Set([
 const st = { adb: null, serial: null, error: "", qr: null, apps: new Map(), clip: null, views: new Map() };
 let nextView = 1;
 const webcam = new Webcam();
+let lastUploadPrune = 0;
+const uploadTemp = (kind, clientId, key) => {
+  if (Date.now() - lastUploadPrune > 3600_000) {
+    lastUploadPrune = Date.now();
+    try {
+      for (const f of fs.readdirSync(os.tmpdir())) {
+        if (!/^pocketdesk-(afs|push)-/.test(f)) continue;
+        const p = path.join(os.tmpdir(), f);
+        try {
+          if (Date.now() - fs.statSync(p).mtimeMs > 3600_000) fs.rmSync(p, { force: true });
+        } catch {}
+      }
+    } catch {}
+  }
+  const id = crypto
+    .createHash("sha256")
+    .update(`${kind}|${clientId || ""}|${key}`)
+    .digest("hex")
+    .slice(0, 24);
+  return path.join(os.tmpdir(), `pocketdesk-${kind}-${id}`);
+};
 /** For clipboard sync: whether a phone is set up, and its clipboard both ways. */
 export const bridge = {
   ready: () => !!st.serial,
@@ -146,7 +168,7 @@ export default function phoneAdbHandlers(ctx) {
       serial,
       feed: true,
       codec: "h264",
-      maxSize: Number(m.maxSize) || 1920,
+      maxSize: Math.max(240, Math.min(3840, Number(m.maxSize) || 1920)),
       mbps: 8,
     });
   };
@@ -232,6 +254,44 @@ export default function phoneAdbHandlers(ctx) {
     for (const w of viewers()) send(w, s);
   };
 
+  const releasePads = (ws) => {
+    if (!ws._adbPads) return;
+    for (const [s, ids] of ws._adbPads) {
+      for (const id of ids) {
+        const other = [...clients()].some((w) => w !== ws && w._adbPads?.get(s)?.has(id));
+        if (!other) {
+          s._pads?.delete(id);
+          try {
+            s.uhidDestroy(id);
+          } catch {}
+        }
+      }
+    }
+    ws._adbPads.clear();
+  };
+  const cleanupSocket = (ws) => {
+    for (const x of [...st.views.values()]) if (x.owner === ws) close(x);
+    releasePads(ws);
+    try {
+      if (ws._adbKeys?.held.size) {
+        const live =
+          (st.clip && !st.clip.closed && st.clip) ||
+          [...st.views.values()].map((v) => v.session).find((s) => s && !s.closed && s.control);
+        if (live)
+          for (const code of [...ws._adbKeys.held]) {
+            const e = ws._adbKeys.event(code, false);
+            if (e) live.key(ACTION.UP, e.keycode, e.meta, 0);
+          }
+        ws._adbKeys.clear();
+      }
+    } catch {}
+  };
+  const hookSocket = (ws) => {
+    if (ws._adbHooked) return;
+    ws._adbHooked = true;
+    ws.once?.("close", () => cleanupSocket(ws));
+  };
+
   function needSerial() {
     if (!st.serial) throw new Error("no phone: set up wireless debugging or plug in a USB cable");
     return st.serial;
@@ -246,7 +306,8 @@ export default function phoneAdbHandlers(ctx) {
     const reuse = m.feed
       ? null
       : [...st.views.values()].find(
-          (v) => v.owner === ws && v.kind === kind && (kind !== "app" || v.pkg === m.pkg),
+          (v) =>
+            v.owner === ws && v.serial === serial && v.kind === kind && (kind !== "app" || v.pkg === m.pkg),
         );
     if (reuse && kind !== "camera") {
       send(ws, { type: "adb_view", ...viewInfo(reuse) });
@@ -257,8 +318,8 @@ export default function phoneAdbHandlers(ctx) {
     const base = {
       video: kind !== "sound",
       control: kind !== "sound",
-      maxFps: Math.min(120, Number(m.fps) || 60),
-      videoBitRate: Math.min(40, Number(m.mbps) || 8) * 1e6,
+      maxFps: Math.max(1, Math.min(120, Number(m.fps) || 60)),
+      videoBitRate: Math.max(1, Math.min(40, Number(m.mbps) || 8)) * 1e6,
       videoCodec: codec,
     };
     let opts;
@@ -266,7 +327,10 @@ export default function phoneAdbHandlers(ctx) {
       opts = {
         ...base,
         audio: !!m.audio,
-        maxSize: Number(m.maxSize) | 0,
+        maxSize: (() => {
+          const n = Number(m.maxSize) | 0;
+          return n > 0 ? Math.max(240, Math.min(3840, n)) : 0;
+        })(),
         stayAwake: true,
         clipboardAutosync: true,
       };
@@ -307,18 +371,20 @@ export default function phoneAdbHandlers(ctx) {
       torch: false,
       facing: opts.cameraFacing,
     };
+    hookSocket(ws);
     st.views.set(id, v);
-    if (!ws._adbHooked) {
-      ws._adbHooked = true;
-      ws.once?.("close", () => {
-        for (const x of [...st.views.values()]) if (x.owner === ws) close(x);
-      });
-    }
     if (!v.feed) send(ws, { type: "adb_view", ...viewInfo(v) });
     try {
       await start(v, serial, opts);
     } catch (e) {
       v.error = e.message;
+      if (v.session) {
+        const s = v.session;
+        v.session = null;
+        try {
+          if (!s.closed) s.stop();
+        } catch {}
+      }
       st.views.delete(id);
       if (v.feed) throw e;
       send(ws, { type: "adb_view_closed", id, why: e.message });
@@ -385,25 +451,39 @@ export default function phoneAdbHandlers(ctx) {
   }
 
   /** One control session for input with no window: typing on the phone, clipboard. */
+  let clipStarting = null;
   async function control() {
     const live = [...st.views.values()].find(
       (v) => v.session && !v.session.closed && v.session.control && v.kind === "screen",
     );
     if (live) return live.session;
     if (st.clip && !st.clip.closed) return st.clip;
-    const s = new Session(await adb(), needSerial(), {
-      video: false,
-      audio: false,
-      control: true,
-      clipboardAutosync: true,
-    });
-    st.clip = s;
-    s.on("clipboard", phoneClip);
-    s.on("closed", () => {
-      if (st.clip === s) st.clip = null;
-    });
-    await s.start();
-    return s;
+    if (clipStarting) return clipStarting;
+    clipStarting = (async () => {
+      const s = new Session(await adb(), needSerial(), {
+        video: false,
+        audio: false,
+        control: true,
+        clipboardAutosync: true,
+      });
+      s.on("clipboard", phoneClip);
+      s.on("closed", () => {
+        if (st.clip === s) st.clip = null;
+      });
+      try {
+        await s.start();
+        st.clip = s;
+        return s;
+      } catch (e) {
+        try {
+          s.stop();
+        } catch {}
+        throw e;
+      } finally {
+        clipStarting = null;
+      }
+    })();
+    return clipStarting;
   }
 
   function input(v, m) {
@@ -763,6 +843,7 @@ export default function phoneAdbHandlers(ctx) {
         const s = await control();
         if (typeof msg.text === "string" && msg.text) s.text(msg.text.slice(0, 300));
         if (typeof msg.code === "string") {
+          hookSocket(ws);
           ws._adbKeys ||= new KeyState();
           const e = ws._adbKeys.event(msg.code, !!msg.down);
           if (e) s.key(msg.down ? ACTION.DOWN : ACTION.UP, e.keycode, e.meta, msg.repeat ? 1 : 0);
@@ -775,13 +856,24 @@ export default function phoneAdbHandlers(ctx) {
     async adb_gamepad(ws, msg) {
       try {
         const s = await control();
+        hookSocket(ws);
         const pad = Math.max(0, Math.min(3, Number(msg.pad) | 0));
         const id = 3 + pad;
-        s._pads ||= new Set();
+        ws._adbPads ||= new Map();
+        let pads = ws._adbPads.get(s);
+        if (!pads) ws._adbPads.set(s, (pads = new Set()));
         if (msg.connected === false) {
-          if (s._pads.delete(id)) s.uhidDestroy(id);
+          if (pads.delete(id)) {
+            const other = [...clients()].some((w) => w !== ws && w._adbPads?.get(s)?.has(id));
+            if (!other) {
+              s._pads?.delete(id);
+              s.uhidDestroy(id);
+            }
+          }
           return;
         }
+        pads.add(id);
+        s._pads ||= new Set();
         if (!s._pads.has(id)) {
           s._pads.add(id);
           s.uhidCreate(id, 0x045e, 0x028e, "Microsoft X-Box 360 Pad", PAD_DESC);
@@ -966,9 +1058,17 @@ export default function phoneAdbHandlers(ctx) {
         const a = await adb(),
           serial = needSerial();
         const root = "/sdcard";
-        const rel = String(msg.path || "/").replaceAll(String.fromCharCode(92), "/");
-        if (rel.split("/").includes("..")) throw new Error("bad path");
-        const abs = (p) => `${root}/${String(p).replace(/^\/+/, "")}`.replace(/\/+$/, "") || root;
+        const clean = (p) => String(p).replaceAll(String.fromCharCode(92), "/");
+        const safeRel = (p, fallback = "/") => {
+          const raw = clean(p === undefined || p === null ? fallback : p);
+          if (raw.includes("\u0000") || raw.split("/").includes("..")) throw new Error("bad path");
+          return raw;
+        };
+        const rel = safeRel(msg.path);
+        const abs = (p) => {
+          const raw = safeRel(p, "");
+          return `${root}/${raw.replace(/^\/+/, "")}`.replace(/\/+$/, "") || root;
+        };
         const q = (s) => `'${String(s).replaceAll("'", `'"'"'`)}'`;
         const sh = async (c) => {
           const r = await a.shell(serial, c, { timeout: 30000 });
@@ -979,7 +1079,7 @@ export default function phoneAdbHandlers(ctx) {
           case "list": {
             // name<TAB>type<TAB>size<TAB>mtime per entry; toybox stat is on every Android since 6.
             const out = await sh(
-              `cd ${q(abs(rel))} && for f in * .[!.]*; do [ -e "$f" ] && stat -c '%n\t%F\t%s\t%Y' -- "$f"; done; true`,
+              `cd ${q(abs(rel))} || exit 1; for f in * .[!.]*; do [ -e "$f" ] && stat -c '%n\t%F\t%s\t%Y' -- "$f"; done; true`,
             );
             const items = out
               .split("\n")
@@ -993,7 +1093,7 @@ export default function phoneAdbHandlers(ctx) {
           }
           case "read": {
             const CH = 512 << 10,
-              off = Number(msg.offset) || 0;
+              off = Math.max(0, Math.floor(Number(msg.offset) || 0));
             const size = Number((await sh(`stat -c %s ${q(abs(rel))}`)).trim());
             const r = await a.run(
               [
@@ -1004,30 +1104,41 @@ export default function phoneAdbHandlers(ctx) {
               ],
               { timeout: 60000 },
             );
+            if (r.code !== 0)
+              throw new Error((r.err || r.out || "read failed").trim().split("\n").pop() || "read failed");
             const data = r.raw.subarray(off % 4096);
             return reply({ data: data.toString("base64"), size, eof: off + data.length >= size });
           }
           case "write": {
-            const tmp = path.join(os.tmpdir(), `pocketdesk-afs-${ws._clientId || "x"}`);
+            const target = abs(rel);
+            const tmp = uploadTemp("afs", ws._clientId, target);
             const buf = Buffer.from(String(msg.data || ""), "base64");
             if (msg.append) fs.appendFileSync(tmp, buf);
             else fs.writeFileSync(tmp, buf);
             // Gathered here and pushed once, with the last chunk.
             if (msg.last === false) return reply({ ok: true });
-            const r = await a.push(serial, tmp, abs(rel));
-            fs.rmSync(tmp, { force: true });
-            if (r.code !== 0) throw new Error(r.err.trim() || "push failed");
-            return reply({ ok: true });
+            try {
+              const r = await a.push(serial, tmp, target);
+              if (r.code !== 0) throw new Error((r.err || r.out || "").trim() || "push failed");
+              return reply({ ok: true });
+            } finally {
+              fs.rmSync(tmp, { force: true });
+            }
           }
           case "mkdir":
             await sh(`mkdir -p ${q(abs(rel))}`);
             return reply({ ok: true });
           case "delete":
+            if (abs(rel) === root) throw new Error("refusing to delete the shared storage root");
             await sh(`rm -rf ${q(abs(rel))}`);
             return reply({ ok: true });
-          case "rename":
-            await sh(`mv ${q(abs(rel))} ${q(abs(String(msg.to || "")))}`);
+          case "rename": {
+            const dest = abs(String(msg.to || ""));
+            if (abs(rel) === root || dest === root)
+              throw new Error("refusing to change the shared storage root");
+            await sh(`mv ${q(abs(rel))} ${q(dest)}`);
             return reply({ ok: true });
+          }
           default:
             throw new Error(`unknown op: ${msg.op}`);
         }
@@ -1107,25 +1218,31 @@ export default function phoneAdbHandlers(ctx) {
     async adb_push(ws, msg) {
       try {
         const name = path.basename(String(msg.name || "")).replace(/[\\/:*?"<>|]/g, "_");
-        if (!name) throw new Error("name required");
-        const tmp = path.join(os.tmpdir(), `pocketdesk-push-${ws._clientId || "x"}-${name}`);
+        if (!name || name === "." || name === "..") throw new Error("name required");
+        const tmp = uploadTemp("push", ws._clientId, name);
         const data = Buffer.from(String(msg.data || ""), "base64");
         if (msg.offset) fs.appendFileSync(tmp, data);
         else fs.writeFileSync(tmp, data);
         if (!msg.last) return send(ws, { type: "adb_push", rid: msg.rid, ok: true });
         const remote = `/sdcard/Download/${name}`;
-        const r = await (await adb()).push(needSerial(), tmp, remote);
-        fs.rmSync(tmp, { force: true });
-        if (r.code !== 0) throw new Error(r.err.trim() || r.out.trim() || "push failed");
-        await (
-          await adb()
-        ).shell(
-          st.serial,
-          `am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://${remote.replace(/'/g, "")}'`,
-          { timeout: 8000 },
-        );
-        timeline.add("file", name, "Sent to the phone's Downloads");
-        send(ws, { type: "adb_push", rid: msg.rid, ok: true, done: true, path: remote });
+        const serial = needSerial();
+        try {
+          const r = await (await adb()).push(serial, tmp, remote);
+          if (r.code !== 0) throw new Error(r.err.trim() || r.out.trim() || "push failed");
+          await (
+            await adb()
+          )
+            .shell(
+              serial,
+              `am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://${remote.replace(/'/g, "")}'`,
+              { timeout: 8000 },
+            )
+            .catch(() => {});
+          timeline.add("file", name, "Sent to the phone's Downloads");
+          send(ws, { type: "adb_push", rid: msg.rid, ok: true, done: true, path: remote });
+        } finally {
+          fs.rmSync(tmp, { force: true });
+        }
       } catch (e) {
         send(ws, { type: "adb_push", rid: msg.rid, ok: false, error: e.message });
       }

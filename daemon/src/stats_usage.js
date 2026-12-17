@@ -1,12 +1,15 @@
 /** Usage Stats — cost/token dashboards from agent stream events. */
 
 const MAX_POINTS = 500;
+const MAX_SESSIONS = 500;
 
 const usage = new Map(); // sessionId -> { inputTokens, outputTokens, cacheReadTokens, cacheCreateTokens, costUsd, turns, lastUpdated, history:[{t, in, out, cost}] }
 
 export function record(sessionId, u) {
   if (!sessionId) return;
-  const entry = usage.get(sessionId) ?? {
+  const key = String(sessionId);
+  if (!usage.has(key) && usage.size >= MAX_SESSIONS) usage.delete(usage.keys().next().value);
+  const entry = usage.get(key) ?? {
     inputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 0,
@@ -16,11 +19,15 @@ export function record(sessionId, u) {
     lastUpdated: 0,
     history: [],
   };
-  const inTok = Number(u?.input_tokens ?? u?.inputTokens ?? 0);
-  const outTok = Number(u?.output_tokens ?? u?.outputTokens ?? 0);
-  const cacheRead = Number(u?.cache_read_input_tokens ?? u?.cacheReadTokens ?? 0);
-  const cacheCreate = Number(u?.cache_creation_input_tokens ?? u?.cacheCreateTokens ?? 0);
-  const cost = Number(u?.total_cost_usd ?? u?.costUsd ?? 0);
+  const num = (v) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const inTok = num(u?.input_tokens ?? u?.inputTokens);
+  const outTok = num(u?.output_tokens ?? u?.outputTokens);
+  const cacheRead = num(u?.cache_read_input_tokens ?? u?.cacheReadTokens);
+  const cacheCreate = num(u?.cache_creation_input_tokens ?? u?.cacheCreateTokens);
+  const cost = num(u?.total_cost_usd ?? u?.costUsd);
   if (!inTok && !outTok && !cost && !cacheRead && !cacheCreate) return;
   entry.inputTokens += inTok;
   entry.outputTokens += outTok;
@@ -31,7 +38,8 @@ export function record(sessionId, u) {
   entry.lastUpdated = Date.now();
   entry.history.push({ t: entry.lastUpdated, in: inTok, out: outTok, cost });
   if (entry.history.length > MAX_POINTS) entry.history.shift();
-  usage.set(sessionId, entry);
+  usage.delete(key);
+  usage.set(key, entry);
 }
 
 export function get(sessionId) {

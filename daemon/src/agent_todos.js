@@ -1,6 +1,7 @@
 /** Agent Todos — live task lists of a running session. */
 
 const MAX_ITEMS = 200;
+const MAX_BOARDS = 500;
 
 const boards = new Map(); // sessionId -> [{ id, content, status }]
 
@@ -12,12 +13,15 @@ function normalizeStatus(s) {
 }
 
 export function setTodos(sessionId, items) {
+  const key = String(sessionId);
   const list = (Array.isArray(items) ? items : []).slice(0, MAX_ITEMS).map((it, i) => ({
     id: String(it?.id ?? "t" + (i + 1)),
     content: String(it?.content ?? "").slice(0, 500),
     status: normalizeStatus(it?.status),
   }));
-  boards.set(String(sessionId), list);
+  if (!boards.has(key) && boards.size >= MAX_BOARDS) boards.delete(boards.keys().next().value);
+  boards.delete(key);
+  boards.set(key, list);
   return list;
 }
 

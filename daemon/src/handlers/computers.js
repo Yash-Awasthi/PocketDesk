@@ -69,6 +69,14 @@ export default function computersHandlers(ctx) {
           : new WebSocket(c.url, { rejectUnauthorized: false, handshakeTimeout: 4000, maxPayload: 64 << 20 });
       const l = { ws, id: c.id, slot: raw ? 0 : (nextSlot = (nextSlot % 250) + 1), raw, os: c.os, via };
       let welcomed = false;
+      const welcomeTimer = setTimeout(() => {
+        try {
+          ws.terminate?.() ?? ws.close?.();
+        } catch {}
+        reject(new Error("that PC did not answer hello"));
+      }, 8000);
+      welcomeTimer.unref?.();
+      const clearWelcomeTimer = () => clearTimeout(welcomeTimer);
       ws.on("upgrade", (res) => {
         // A wss link counts only with the certificate the PC showed when it was added.
         const fp = res.socket.getPeerCertificate?.()?.fingerprint256;
@@ -106,6 +114,7 @@ export default function computersHandlers(ctx) {
         }
         if (m.type === "welcome" && !welcomed) {
           welcomed = true;
+          clearWelcomeTimer();
           // A pairing token becomes this PC's own device token on the other one.
           const list = load();
           const saved = list.find((x) => x.id === c.id);
@@ -146,6 +155,7 @@ export default function computersHandlers(ctx) {
         } else send(owner, { type: "pc_msg", id: c.id, msg: m });
       });
       ws.on("close", (code, reason) => {
+        clearWelcomeTimer();
         const key = c.id + (raw ? ":raw" : "");
         if (linksOf(owner).get(key) === l) linksOf(owner).delete(key);
         if (!welcomed) {
@@ -165,11 +175,18 @@ export default function computersHandlers(ctx) {
         const n = (computers.online.get(c.id) || 1) - 1;
         if (n > 0) computers.online.set(c.id, n);
         else computers.online.delete(c.id);
-        if (!raw) send(owner, { type: "pc_closed", id: c.id, code });
-        else if (!l.quiet)
-          send(owner, { type: "desktop_stopped", source: `pc:${c.id}`, why: "the other PC closed the link" });
+        if (!l.quiet) {
+          if (!raw) send(owner, { type: "pc_closed", id: c.id, code });
+          else
+            send(owner, {
+              type: "desktop_stopped",
+              source: `pc:${c.id}`,
+              why: "the other PC closed the link",
+            });
+        }
       });
       ws.on("error", (e) => {
+        clearWelcomeTimer();
         if (!welcomed) reject(new Error(`could not reach that PC: ${e.code || e.message}`));
       });
       if (!owner._pcHooked) {
@@ -243,11 +260,17 @@ export default function computersHandlers(ctx) {
       send(ws, { type: "pc_list", items: list.map(pub) });
     },
     async pc_remove(ws, msg) {
-      for (const k of [msg.id, msg.id + ":raw"]) {
-        const l = linksOf(ws).get(k);
-        if (l) {
-          l.quiet = true;
-          l.ws.close();
+      for (const w of ctx.clients?.() || [ws]) {
+        const links = w._pcLinks;
+        if (!links) continue;
+        for (const k of [msg.id, msg.id + ":raw"]) {
+          const l = links.get(k);
+          if (l) {
+            l.quiet = true;
+            try {
+              l.ws.close();
+            } catch {}
+          }
         }
       }
       save(load().filter((x) => x.id !== msg.id));

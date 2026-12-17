@@ -7,16 +7,23 @@ const DATA_DIR = process.env.POCKETDESK_DATA || ".pocketdesk";
 const STORE_FILE = path.resolve(os.homedir(), DATA_DIR, "sessions.json");
 
 let store = { sessions: [], version: 1 };
+let loadFailed = false;
 
 function load() {
+  loadFailed = false;
   try {
     if (fs.existsSync(STORE_FILE)) {
-      store = JSON.parse(fs.readFileSync(STORE_FILE, "utf8"));
+      const parsed = JSON.parse(fs.readFileSync(STORE_FILE, "utf8"));
+      if (!parsed || !Array.isArray(parsed.sessions)) throw new Error("bad session store");
+      store = parsed;
     }
-  } catch {}
+  } catch {
+    loadFailed = true;
+  }
 }
 
 function save() {
+  if (loadFailed) return;
   try {
     const dir = path.dirname(STORE_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });

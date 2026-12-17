@@ -18,21 +18,28 @@ export default function pcPadHandlers(ctx) {
       error = "the controller helper is not installed";
       return null;
     }
-    proc = spawn(exe, [], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const p = spawn(exe, [], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    proc = p;
     ready = false;
-    proc.stdout.on("data", (d) => {
+    p.stdout.on("data", (d) => {
       if (String(d).includes("ready")) ready = true;
     });
-    proc.stderr.on("data", (d) => {
+    p.stderr.on("data", (d) => {
       error = String(d).trim();
     });
-    proc.stdin.on("error", () => {});
-    proc.on("exit", () => {
-      proc = null;
-      ready = false;
-      owners.clear();
-    });
-    return proc;
+    p.stdin.on("error", () => {});
+    const fail = (e) => {
+      const msg = typeof e === "string" ? e : e?.message;
+      if (msg) error = msg;
+      if (proc === p) {
+        proc = null;
+        ready = false;
+        owners.clear();
+      }
+    };
+    p.on("error", fail);
+    p.on("exit", () => fail(""));
+    return p;
   }
 
   const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));

@@ -214,7 +214,7 @@ export default function agentsHandlers(ctx) {
     async chatmsg(ws, msg) {
       const c = chat.get(msg.id);
       if (!c) return send(ws, { type: "error", message: `no such chat: ${msg.id}` });
-      if (c.state === "running")
+      if (c.state === "running" || c.state === "waiting")
         return send(ws, { type: "error", message: "still working on the previous prompt" });
       // Attaching again would replay the whole transcript on every message.
       if (!ws._subs.has("chat:" + msg.id)) chat.attach(msg.id, ws);

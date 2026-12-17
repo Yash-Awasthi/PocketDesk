@@ -45,7 +45,9 @@ export function withSources(handlers, ctx) {
     if (source === "local") {
       return local.desktop_start(ws, msg);
     }
-    if (ctx.videoWatchers?.has(ws) || ctx.desktopWatchers?.has(ws)) await local.desktop_stop(ws, {});
+    ws._viewOnly = !!msg.viewOnly || !!ws._viewOnlyForced || !access.controlAllowed;
+    if (ctx.videoWatchers?.has(ws) || ctx.desktopWatchers?.has(ws) || ctx.audioListeners?.has(ws))
+      await local.desktop_stop(ws, {});
     if (source.startsWith("adb:")) {
       const v = await bridge.openFeed(ws, source.slice(4), msg);
       ws._src = { kind: "adb", v, source };
@@ -57,7 +59,7 @@ export function withSources(handlers, ctx) {
         audio: false,
         preset: msg.preset,
         monitor: 0,
-        viewOnly: false,
+        viewOnly: ws._viewOnly,
         recording: false,
         source,
         os: "android",
@@ -75,7 +77,7 @@ export function withSources(handlers, ctx) {
         audio: false,
         preset: msg.preset,
         monitor: 0,
-        viewOnly: false,
+        viewOnly: ws._viewOnly,
         recording: false,
         source,
         os: "android",
@@ -108,7 +110,7 @@ export function withSources(handlers, ctx) {
     // Paused control on this PC, or a view-only device, keeps every source it reaches view-only too.
     if (
       /^(desktop_mouse|desktop_key|desktop_type|desktop_nav|clipboard_set)$/.test(type) &&
-      (!access.controlAllowed || ws._viewOnlyForced)
+      (!access.controlAllowed || ws._viewOnly || ws._viewOnlyForced)
     ) {
       return send(ws, { type: "desktop_input_ok", ok: false, error: "view only" });
     }

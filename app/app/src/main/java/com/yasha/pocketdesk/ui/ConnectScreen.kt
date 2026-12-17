@@ -489,7 +489,14 @@ private fun ServerFormDialog(initial: ServerEntry?, onSave: (ServerEntry) -> Uni
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank() && (url.startsWith("wss://") || url.startsWith("iroh://")) && token.isNotBlank(),
-                onClick = { onSave(ServerEntry(name.trim(), url.trim(), token.trim(), initial?.pinnedFingerprint, initial?.fallback)) },
+                onClick = {
+                    val u = url.trim()
+                    val same = initial != null && u == initial.url
+                    onSave(ServerEntry(name.trim(), u, token.trim(),
+                        if (same) initial?.pinnedFingerprint else null,
+                        if (same) initial?.fallback else null,
+                        initial?.wake))
+                },
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

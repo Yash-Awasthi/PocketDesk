@@ -37,8 +37,11 @@ export function loadConfig() {
   let persisted = null;
   if (fs.existsSync(file)) {
     try {
-      persisted = JSON.parse(fs.readFileSync(file, "utf8"));
-      cfg = persisted;
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        persisted = parsed;
+        cfg = parsed;
+      }
     } catch {
       cfg = {};
     }
@@ -48,6 +51,7 @@ export function loadConfig() {
   // from the config file, or test daemons fight the live one for the port and pick up unexpected wss://.
   const envDriven = fromEnv("RH_PORT") && fromEnv("RH_TOKEN");
   cfg.port = Number(process.env.RH_PORT || cfg.port || 8765);
+  const generatedToken = !process.env.RH_TOKEN && !cfg.token;
   cfg.token = process.env.RH_TOKEN || cfg.token || crypto.randomBytes(24).toString("hex");
   const tlsDir = path.join(dir, "tls");
   cfg.tls = {
@@ -57,7 +61,7 @@ export function loadConfig() {
   };
   // Token crosses the LAN in the clear until TLS is on, so a self-signed cert
   // is made on first run; only a failed write leaves plaintext, and warns.
-  if (!envDriven && !cfg.tls.enabled && !fs.existsSync(cfg.tls.cert)) {
+  if (!envDriven && (!fs.existsSync(cfg.tls.cert) || !fs.existsSync(cfg.tls.key))) {
     if (generateSelfSignedCert(cfg.tls, dir)) {
       cfg.tls.enabled = true;
       saveConfig(cfg);
@@ -66,6 +70,7 @@ export function loadConfig() {
         "console endpoint needs TLS: its token opens a SYSTEM daemon. Certificate generation failed; see the warning above.",
       );
     } else {
+      cfg.tls.enabled = false;
       console.warn(
         "[pocketdesk] TLS not enabled and no certificate found — only this machine can connect until it is.",
       );
@@ -104,7 +109,7 @@ export function loadConfig() {
     );
     console.warn("[pocketdesk] set one from the pairing page (the lock icon) or POST /access/password.");
   }
-  if (!persisted && !fromEnv("RH_PORT") && !fromEnv("RH_TOKEN")) saveConfig(cfg);
+  if ((!persisted || generatedToken) && !fromEnv("RH_PORT") && !fromEnv("RH_TOKEN")) saveConfig(cfg);
   return cfg;
 }
 

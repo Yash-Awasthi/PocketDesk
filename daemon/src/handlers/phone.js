@@ -39,7 +39,8 @@ export const shareFeed = {
   input(ws, type, m) {
     if (!share.phone || !share.watchers.has(ws)) return;
     const go = (o) => share.phone.send(JSON.stringify({ type: "phone_input", ...o }));
-    const fin = (v) => Number.isFinite(Number(v));
+    const fin = (v) => typeof v === "number" && Number.isFinite(v);
+    const frac = (v) => Math.min(1, Math.max(0, v));
     if (type === "desktop_type") return m.text && go({ kind: "text", text: String(m.text) });
     if (type === "desktop_key") {
       const k = { 0x0d: "enter", 0x08: "backspace", 0x1b: "back" }[Number(m.key)];
@@ -48,22 +49,24 @@ export const shareFeed = {
     }
     if (type === "desktop_nav")
       return ["back", "home", "recents", "notifications"].includes(m.key) && go({ kind: "key", key: m.key });
-    if (m.click === "long" && fin(m.fx) && fin(m.fy)) return go({ kind: "press", fx: m.fx, fy: m.fy });
+    if (m.click === "long" && fin(m.fx) && fin(m.fy))
+      return go({ kind: "press", fx: frac(m.fx), fy: frac(m.fy) });
     const button = m.button || m.click;
     if ((m.click || m.press === "down") && (button === "right" || button === "middle"))
       return go({ kind: "key", key: button === "right" ? "back" : "home" });
     if (!fin(m.fx) || !fin(m.fy)) return;
+    const fx = frac(m.fx),
+      fy = frac(m.fy);
     // Accessibility gestures are whole strokes: a press is held until release, then sent as a tap or swipe.
-    if (m.click) return go({ kind: "tap", fx: m.fx, fy: m.fy });
-    if (m.press === "down") ws._shareDown = { fx: m.fx, fy: m.fy, at: Date.now() };
+    if (m.click) return go({ kind: "tap", fx, fy });
+    if (m.press === "down") ws._shareDown = { fx, fy, at: Date.now() };
     else if (m.press === "up" && ws._shareDown) {
       const d = ws._shareDown;
       ws._shareDown = null;
       const ms = Date.now() - d.at;
-      if (Math.hypot(m.fx - d.fx, m.fy - d.fy) < 0.01)
+      if (Math.hypot(fx - d.fx, fy - d.fy) < 0.01)
         go({ kind: ms > 500 ? "press" : "tap", fx: d.fx, fy: d.fy });
-      else
-        go({ kind: "swipe", fx: d.fx, fy: d.fy, tx: m.fx, ty: m.fy, ms: Math.max(80, Math.min(3000, ms)) });
+      else go({ kind: "swipe", fx: d.fx, fy: d.fy, tx: fx, ty: fy, ms: Math.max(80, Math.min(3000, ms)) });
     }
   },
 };
@@ -128,6 +131,7 @@ ${n.text || ""}`
 
 export default function phoneHandlers(ctx) {
   const { send, broadcast, clients = () => [] } = ctx;
+  const canControl = () => ctx.access?.controlAllowed !== false;
   desktopRef = ctx.desktop;
   /** The phone answering storage requests: the sharing one, else the latest connected phone. */
   const storagePhone = () =>
@@ -149,6 +153,8 @@ export default function phoneHandlers(ctx) {
     broadcast({ type: "swap", direction: "phone" });
   }
   function relay(ws, msg) {
+    if (!canControl() || ws._viewOnly || ws._viewOnlyForced)
+      return send(ws, { type: "error", message: `${msg.type}: view only` });
     if (!share.phone) return send(ws, { type: "error", message: `${msg.type}: the phone is not shared` });
     if (!share.watchers.has(ws))
       return send(ws, { type: "error", message: `${msg.type}: not watching the phone` });
@@ -192,10 +198,16 @@ export default function phoneHandlers(ctx) {
       share.watchers.delete(ws);
     },
     async phone_share_start(ws, msg) {
+      const w = Number(msg.w) | 0,
+        h = Number(msg.h) | 0;
+      if (!ws._android)
+        return send(ws, { type: "error", message: "phone_share_start: only the phone app may share" });
+      if (w < 1 || h < 1 || w > 8192 || h > 8192)
+        return send(ws, { type: "error", message: "phone_share_start: bad screen size" });
       if (share.phone && share.phone !== ws) send(share.phone, { type: "phone_share_stop" });
       share.phone = ws;
-      share.w = Number(msg.w) | 0;
-      share.h = Number(msg.h) | 0;
+      share.w = w;
+      share.h = h;
       share.control = !!msg.control;
       share.lastPacket = Date.now();
       if (!ws._phoneCloseHooked) {
@@ -238,6 +250,8 @@ export default function phoneHandlers(ctx) {
         return send(ws, { type: "phone_fs_result", rid: msg.rid, error: "the phone is not connected" });
       if (!FS_OPS.has(msg.op))
         return send(ws, { type: "phone_fs_result", rid: msg.rid, error: `unknown op: ${msg.op}` });
+      if (!canControl() && !["list", "read"].includes(msg.op))
+        return send(ws, { type: "phone_fs_result", rid: msg.rid, error: "control is paused on the PC" });
       const id = nextAsk++;
       asked.set(id, { ws, rid: msg.rid, phone });
       setTimeout(() => asked.delete(id), 120_000).unref?.();

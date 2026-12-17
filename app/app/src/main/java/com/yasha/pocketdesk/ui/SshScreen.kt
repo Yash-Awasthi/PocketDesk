@@ -138,7 +138,7 @@ fun SshScreen(ws: WsClient, onClose: () -> Unit) {
                     }
                 }
                 OutlinedTextField(keyName, { keyName = it }, Modifier.fillMaxWidth(), label = { Text("Key name") }, singleLine = true)
-                OutlinedTextField(keyPass, { keyPass = it }, Modifier.fillMaxWidth(), label = { Text("Passphrase (optional)") }, singleLine = true)
+                OutlinedTextField(keyPass, { keyPass = it }, Modifier.fillMaxWidth(), label = { Text("Passphrase (optional)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 OutlinedButton(onClick = {
                     ws.sshKeyGenerate(algo, keyName.trim(), keyPass.ifBlank { null })
                     keyName = ""
@@ -248,7 +248,7 @@ private fun SecretDialog(title: String, onDismiss: () -> Unit, onConfirm: (Strin
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), singleLine = true) },
+        text = { OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
         confirmButton = { TextButton(onClick = { onConfirm(secret) }) { Text("Connect") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

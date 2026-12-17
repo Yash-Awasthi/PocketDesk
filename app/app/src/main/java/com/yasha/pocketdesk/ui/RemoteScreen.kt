@@ -119,10 +119,11 @@ private fun Touchpad(ws: WsClient) {
                             if (pressed.isEmpty()) break
                             fingers = maxOf(fingers, pressed.size)
                             val d = pressed.fold(Offset.Zero) { a, c -> a + c.positionChange() } / pressed.size.toFloat()
+                            val wasStill = travelled < 12f
                             travelled += d.getDistance()
                             ev.changes.forEach { it.consume() }
                             // Held still for half a second, one finger then drags with the button down.
-                            if (fingers == 1 && !dragging && travelled < 12f && System.currentTimeMillis() - start > 500) {
+                            if (fingers == 1 && !dragging && wasStill && System.currentTimeMillis() - start > 500) {
                                 dragging = true
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                 ws.sendRaw(Proto.remotePress("left", true))
@@ -179,9 +180,11 @@ private fun TypeBox(ws: WsClient) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (text.isNotEmpty()) { ws.sendRaw(Proto.remoteText(text)); text = "" } else ws.sendRaw(Proto.deckKey(0x0D)) }))
         Button({
-            voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to type on the PC"))
+            runCatching {
+                voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to type on the PC"))
+            }
         }) { Text("🎤") }
     }
 }

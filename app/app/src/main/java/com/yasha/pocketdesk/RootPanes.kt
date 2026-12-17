@@ -91,6 +91,7 @@ object PaneServer {
 class RootPanes(private val ctx: Context, screen: Pair<Int, Int>) {
     private class Pane(val slot: Int, val pkg: String, val sink: LinkSink) { @Volatile var display = -1 }
     private val panes = HashMap<Int, Pane>()
+    private val reserved = HashSet<Int>() // slots whose old pane is still being closed in the background
     // Half the shared size at a density scaled to match: apps lay out as on the phone for a quarter of the pixels.
     private val size = screen.first / 2 / 8 * 8 to screen.second / 2 / 8 * 8
     private val dpi = ctx.resources.displayMetrics.densityDpi * size.first / PhoneShare.screenSize(ctx).first
@@ -136,10 +137,12 @@ class RootPanes(private val ctx: Context, screen: Pair<Int, Int>) {
         this.front = front
         val want = apps.filter { launch(it) != null }.take(MAX)
         val gone = panes.values.filter { it.pkg !in want }
-        gone.forEach { panes.remove(it.slot) }
-        release(gone)
+        gone.forEach { panes.remove(it.slot); reserved.add(it.slot) }
+        if (gone.isNotEmpty()) release(gone) {
+            synchronized(this) { gone.forEach { reserved.remove(it.slot) } }
+        }
         for (pkg in want.filter { pkg -> panes.values.none { it.pkg == pkg } }) {
-            val slot = (1..MAX).first { it !in panes }
+            val slot = (1..250).firstOrNull { it !in panes && it !in reserved } ?: break
             panes[slot] = Pane(slot, pkg, LinkSink(slot) { command("key $slot") })
             command("open $slot ${size.first} ${size.second} $dpi")
         }

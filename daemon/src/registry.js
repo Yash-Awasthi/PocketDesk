@@ -213,7 +213,12 @@ async function detect(id) {
   if (m.adapter === "gui") {
     const p = guiPath(m);
     const ok = Boolean(p && fs.existsSync(p));
-    state.set(id, { ...state.get(id), installing: false, installed: ok, version: ok ? p : null });
+    state.set(id, {
+      ...state.get(id),
+      installing: state.get(id)?.installing ?? false,
+      installed: ok,
+      version: ok ? p : null,
+    });
     return;
   }
   // `check` is for tools without --version (powershell.exe treats it as a script).
@@ -225,7 +230,7 @@ async function detect(id) {
   const ok = r.code === 0 && r.out.trim().length > 0;
   state.set(id, {
     ...state.get(id),
-    installing: false,
+    installing: state.get(id)?.installing ?? false,
     installed: ok,
     version: ok ? r.out.trim().split(/\r?\n/)[0].slice(0, 80) : null,
   });
@@ -412,25 +417,34 @@ export async function install(id, broadcast) {
     const [bin, args] = cmdWrap(cmd);
     const p = spawn(bin, args, { windowsHide: true });
     let buf = "";
+    let done = false;
     const push = (d) => {
+      if (done) return;
       buf += d;
       const lines = buf.split(/\r?\n/);
       buf = lines.pop();
       for (const line of lines)
         if (line.trim()) broadcast({ type: "progress", id, line: line.slice(0, 300) });
     };
-    p.stdout.on("data", push);
-    p.stderr.on("data", push);
-    p.on("close", async (code) => {
+    const finish = async (code, error) => {
+      if (done) return;
+      done = true;
+      if (error) broadcast({ type: "progress", id, line: error.slice(0, 300) });
       if (buf.trim()) broadcast({ type: "progress", id, line: buf.slice(0, 300) });
       broadcast({
         type: "progress",
         id,
-        line: code === 0 ? "install complete" : `install failed (exit ${code})`,
+        line: error || (code === 0 ? "install complete" : `install failed (exit ${code})`),
       });
-      await detect(id);
+      s.installing = false;
+      state.set(id, s);
+      if (!error) await detect(id);
       broadcast({ type: "manifests", items: list() });
       resolve();
-    });
+    };
+    p.stdout.on("data", push);
+    p.stderr.on("data", push);
+    p.on("error", (e) => finish(null, `install failed: ${e.message}`));
+    p.on("close", (code) => finish(code));
   });
 }

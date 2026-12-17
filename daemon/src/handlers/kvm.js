@@ -151,39 +151,43 @@ export default function kvmHandlers(ctx) {
   const waiting = new Map(); // remote path -> resolve, for stop-and-wait file writes to another PC
 
   // Stands in for a page socket, one per linked PC: its replies come here.
-  const ownerFor = (target) => ({
-    readyState: 1,
-    bufferedAmount: 0,
-    once() {},
-    send(data) {
-      let m;
-      try {
-        m = JSON.parse(data);
-      } catch {
-        return;
-      }
-      if (m.type === "pc_closed" && m.id === target) {
-        st.links.delete(target);
-        if (st.away && st.active === target) goHome(0.5);
-        tell();
-        return;
-      }
-      if (m.type !== "pc_msg" || m.id !== target) return;
-      if (m.msg.type === "fwritten") {
-        waiting.get(m.msg.path)?.(m.msg);
-        return;
-      }
-      if (m.msg.type === "kvm_back") {
-        goHome(Number(m.msg.along) || 0.5);
-        if (typeof m.msg.clip === "string" && m.msg.clip)
-          desktop.clipboardSet({ text: m.msg.clip }).catch?.(() => {});
-      } else if (m.msg.type === "kvm_refused") {
-        goHome(0.5);
-        st.error = m.msg.error || "the other PC refused";
-        tell();
-      }
-    },
-  });
+  const ownerFor = (target) => {
+    const owner = {
+      readyState: 1,
+      bufferedAmount: 0,
+      once() {},
+      send(data) {
+        let m;
+        try {
+          m = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (m.type === "pc_closed" && m.id === target) {
+          if (st.links.get(target)?.owner !== owner) return;
+          st.links.delete(target);
+          if (st.away && st.active === target) goHome(0.5);
+          tell();
+          return;
+        }
+        if (m.type !== "pc_msg" || m.id !== target) return;
+        if (m.msg.type === "fwritten") {
+          waiting.get(m.msg.path)?.(m.msg);
+          return;
+        }
+        if (m.msg.type === "kvm_back") {
+          goHome(Number(m.msg.along) || 0.5);
+          if (typeof m.msg.clip === "string" && m.msg.clip)
+            desktop.clipboardSet({ text: m.msg.clip }).catch?.(() => {});
+        } else if (m.msg.type === "kvm_refused") {
+          goHome(0.5);
+          st.error = m.msg.error || "the other PC refused";
+          tell();
+        }
+      },
+    };
+    return owner;
+  };
 
   function goHome(along) {
     st.away = false;
@@ -244,7 +248,9 @@ export default function kvmHandlers(ctx) {
       st.error = "";
       // This PC's clipboard goes along, so a paste over there is what was copied here.
       const clip = await desktop.clipboardRead?.().catch(() => null);
+      if (!st.away || st.active !== link.target) return;
       const files = e.drag ? await explorerSelection() : [];
+      if (!st.away || st.active !== link.target) return;
       toPc({
         t: "enter",
         side: OPPOSITE[link.side],
@@ -281,7 +287,15 @@ export default function kvmHandlers(ctx) {
     }
   }
 
-  async function apply() {
+  let applyInFlight = null;
+  function apply() {
+    if (!applyInFlight)
+      applyInFlight = doApply().finally(() => {
+        applyInFlight = null;
+      });
+    return applyInFlight;
+  }
+  async function doApply() {
     const want = cfg.on && cfg.links.length && process.platform === "win32";
     if (!want) {
       if (st.away) toPc({ t: "leave" });
@@ -306,7 +320,9 @@ export default function kvmHandlers(ctx) {
       for (const t of targets) {
         if (linked(t)) continue;
         try {
-          st.links.set(t, { ws: (await computers.link(ownerFor(t), t)).ws });
+          const owner = ownerFor(t);
+          const ws = (await computers.link(owner, t)).ws;
+          st.links.set(t, { ws, owner });
         } catch (e) {
           st.error = e.message;
         }
@@ -434,7 +450,12 @@ export default function kvmHandlers(ctx) {
     },
     /** The pointer and keys of a PC whose pointer crossed over to this one. */
     async kvm_in(ws, msg) {
-      if (!access.controlAllowed || ws._viewOnlyForced) {
+      if (
+        !access.controlAllowed ||
+        ws._viewOnly ||
+        ws._viewOnlyForced ||
+        (ws._platform && ws._platform !== "pc")
+      ) {
         if (msg.t === "enter") send(ws, { type: "kvm_refused", error: "control is paused on that PC" });
         return;
       }

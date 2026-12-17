@@ -157,7 +157,22 @@ async function writeSource(s, value) {
     return;
   }
   if (s.kind === "jsonKey") {
-    const o = readJson(s.file) ?? {};
+    let raw;
+    try {
+      raw = fs.readFileSync(s.file, "utf8");
+    } catch (e) {
+      if (e.code !== "ENOENT")
+        throw new Error(`could not read ${path.basename(s.file)}: ${e.message}`, { cause: e });
+      raw = "{}";
+    }
+    let o;
+    try {
+      o = JSON.parse(raw);
+    } catch {
+      throw new Error(`${path.basename(s.file)} is not valid JSON; refusing to overwrite it`);
+    }
+    if (!o || typeof o !== "object" || Array.isArray(o))
+      throw new Error(`${path.basename(s.file)} is not a JSON object; refusing to overwrite it`);
     let at = o;
     for (const k of s.key.slice(0, -1)) at = at[k] ??= {};
     if (value == null) delete at[s.key.at(-1)];

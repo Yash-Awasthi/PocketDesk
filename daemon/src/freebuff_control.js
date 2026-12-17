@@ -237,9 +237,19 @@ function readJson(file, fallback) {
   }
 }
 
+function readVault() {
+  try {
+    const raw = fs.readFileSync(VAULT, "utf8");
+    const vault = JSON.parse(raw);
+    return vault && typeof vault === "object" && !Array.isArray(vault) ? vault : null;
+  } catch (e) {
+    return e.code === "ENOENT" ? {} : null;
+  }
+}
+
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeFileAtomic(file, JSON.stringify(value, null, 2));
+  writeFileAtomic(file, JSON.stringify(value, null, 2), { mode: 0o600 });
 }
 
 function currentSession() {
@@ -249,7 +259,8 @@ function currentSession() {
 
 /** Remembers the signed-in account so it can be switched back to later. */
 function remember(session) {
-  const vault = readJson(VAULT, {});
+  const vault = readVault();
+  if (!vault) return;
   vault[session.user.email] = { session, savedAt: new Date().toISOString() };
   writeJson(VAULT, vault);
 }
@@ -264,7 +275,7 @@ export function authStatus() {
 export function accounts() {
   const cur = currentSession();
   if (cur) remember(cur);
-  const vault = readJson(VAULT, {});
+  const vault = readVault() ?? {};
   return Object.entries(vault)
     .map(([email, v]) => ({
       email,
@@ -302,7 +313,7 @@ export function authLogout(confirm) {
 }
 
 export function accountSwitch(email) {
-  const saved = readJson(VAULT, {})[String(email)];
+  const saved = (readVault() ?? {})[String(email)];
   if (!saved?.session) return { ok: false, error: `no saved Freebuff account: ${email}` };
   const cur = currentSession();
   if (cur) remember(cur);
@@ -312,9 +323,11 @@ export function accountSwitch(email) {
 }
 
 export function accountForget(email) {
-  const vault = readJson(VAULT, {});
-  delete vault[String(email)];
-  writeJson(VAULT, vault);
+  const vault = readVault();
+  if (vault) {
+    delete vault[String(email)];
+    writeJson(VAULT, vault);
+  }
   return accounts();
 }
 
@@ -323,6 +336,7 @@ export function appOpen() {
   if (!APP_EXE || !fs.existsSync(APP_EXE)) return { ok: false, error: `app not found: ${APP_EXE}` };
   try {
     const child = spawn(APP_EXE, [], { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
     child.unref();
     return { ok: true };
   } catch (e) {

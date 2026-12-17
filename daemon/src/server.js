@@ -299,7 +299,9 @@ export function start(config, { onTokenRotated } = {}) {
   // Local, token-gated settings the pair page drives.
   function localSettings(req, res) {
     const key = new URL(req.url, "http://x").searchParams.get("k") || "";
-    const keyOk = key.length === token.length && crypto.timingSafeEqual(Buffer.from(key), Buffer.from(token));
+    const kb = Buffer.from(key),
+      tb = Buffer.from(token);
+    const keyOk = kb.length === tb.length && crypto.timingSafeEqual(kb, tb);
     if (!isLoopback(req) || !keyOk) {
       res.writeHead(403).end();
       return;
@@ -368,7 +370,7 @@ export function start(config, { onTokenRotated } = {}) {
               ok: false,
               error: "no installed copy to uninstall; run uninstall.sh or remove the checkout",
             });
-          spawn(
+          const child = spawn(
             "powershell.exe",
             [
               "-NoProfile",
@@ -379,7 +381,9 @@ export function start(config, { onTokenRotated } = {}) {
               ...(msg.removeData ? ["-RemoveData"] : []),
             ],
             { detached: true, stdio: "ignore" },
-          ).unref();
+          );
+          child.on("error", () => {});
+          child.unref();
           return reply(200, { ok: true });
         } else if (path0 === "/access/record") {
           if (msg.on) fs.writeFileSync(RECORD_FLAG, "");
@@ -443,7 +447,15 @@ export function start(config, { onTokenRotated } = {}) {
 
   const requestHandler = (req, res) => {
     if (!guardRequest(req, res)) return;
-    routes.handle(req, res);
+    try {
+      routes.handle(req, res);
+    } catch (e) {
+      recordLastError("http", e?.message || String(e));
+      try {
+        if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+        res.end();
+      } catch {}
+    }
   };
 
   // Origin check: browsers always send Origin, so cross-origin upgrades are refused (403) before any
@@ -522,8 +534,9 @@ export function start(config, { onTokenRotated } = {}) {
       // Plugin hook: onMessage (may block or modify)
       plugins
         .callHook("onMessage", ws, msg)
-        .then(({ blocked }) => {
+        .then(({ blocked, msg: next }) => {
           if (blocked) return;
+          if (next && typeof next === "object") msg = next;
           if (!ws._authed) {
             const auth = authenticate(msg, clientIp);
             if (auth?.blocked) {
@@ -531,10 +544,12 @@ export function start(config, { onTokenRotated } = {}) {
               return;
             }
             if (auth?.totpRequired) {
+              if (auth.failed) pairing_budget.fail(clientIp);
               ws.close(4011, "two-factor code required");
               return;
             }
             if (auth?.passwordRequired) {
+              if (auth.failed) pairing_budget.fail(clientIp);
               ws.close(4012, "connection password required");
               return;
             }
@@ -572,6 +587,7 @@ export function start(config, { onTokenRotated } = {}) {
               clearTimeout(timer);
               ws._clientId = auth.id;
               ws._android = msg.platform === "android";
+              ws._platform = typeof msg.platform === "string" ? msg.platform : "";
               ws._name = typeof msg.name === "string" ? msg.name.slice(0, 80) : null;
               send(ws, hi);
               // The console token opens a SYSTEM daemon: once a phone holds its own token, the
@@ -675,17 +691,24 @@ export function start(config, { onTokenRotated } = {}) {
     if (!pairing_budget.allowed(ip)) return { blocked: true };
     if (msg.type !== "hello" || typeof msg.token !== "string") return null;
     const t = msg.token;
-    const master = t.length === token.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(token));
+    const tb = Buffer.from(token),
+      xb = Buffer.from(t);
+    const master = xb.length === tb.length && crypto.timingSafeEqual(xb, tb);
     const d = master ? null : devices.byToken(t);
     if (!master && !d) return null;
     // Checked only after a valid token, so the close code never tells a tokenless guesser the password was right.
-    if (access.hasPassword && !access.verifyPassword(msg.password)) return { passwordRequired: true };
+    if (access.hasPassword) {
+      if (msg.password == null || msg.password === "") return { passwordRequired: true };
+      if (!access.verifyPassword(msg.password)) return { passwordRequired: true, failed: true };
+    }
     if (d) return { id: d.id };
     let id = String(msg.clientId || crypto.randomUUID());
     if (devices.isRevoked(id)) return null;
     // Claiming a paired device's id would replace its token and take over its identity.
     if (devices.hasToken(id)) id = crypto.randomUUID();
-    if (!totp.allowsPairing(msg.totp)) return { totpRequired: true };
+    if (!totp.allowsPairing(msg.totp)) {
+      return { totpRequired: true, failed: msg.totp !== undefined && msg.totp !== null && msg.totp !== "" };
+    }
     return { id, pairing: true, master: true };
   }
 
@@ -751,10 +774,10 @@ export function start(config, { onTokenRotated } = {}) {
   // to each watching ws, too heavy to broadcast; the capture loop runs only while a watcher is attached.
   const desktop = new DesktopController();
   // RedMode is native: clear a protected window's capture flag instead of leaving the mirror see-through.
-  desktop.redMode = true;
+  desktop.redMode = config.remoteOn !== false && currentPolicy().AllowRemoteControl.allowed !== false;
   // The flag is cleared once and the app's re-applies are swallowed, so the sweep has to run for the whole
   // daemon life: stopping it when the last viewer leaves would leave the app unprotected, and its...
-  if (currentPolicy().AllowRemoteControl.allowed !== false) desktop.watchProtected(true);
+  if (desktop.redMode) desktop.watchProtected(true);
   const clippy = new Clippy();
   // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works) and is pushed
   // to every connected viewer as clippy_copy with the window it came from.
@@ -1215,9 +1238,15 @@ export function start(config, { onTokenRotated } = {}) {
     devices.persist();
   });
 
-  sessions.sessionEvents.on("create", (s) => recorder.terminalStarted(s));
+  sessions.sessionEvents.on("create", (s) => {
+    recorder.terminalStarted(s);
+    plugins.callHook("onSessionCreated", { id: s.id });
+  });
   sessions.sessionEvents.on("resize", ({ id, cols, rows }) => recorder.terminalResized(id, cols, rows));
-  sessions.sessionEvents.on("exit", ({ id }) => recorder.terminalEnded(id));
+  sessions.sessionEvents.on("exit", ({ id }) => {
+    recorder.terminalEnded(id);
+    plugins.callHook("onSessionExit", { id });
+  });
   sessions.sessionEvents.on("output", ({ id, text }) => {
     recorder.terminalOutput(id, text);
     activity.feed(id, text);

@@ -354,6 +354,7 @@ object ClipSync {
                 val dir = java.io.File(ctx.cacheDir, "clip").apply { mkdirs() }
                 val file = java.io.File(dir, "pc.png").apply { writeBytes(Base64.decode(png, Base64.DEFAULT)) }
                 val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+                last = uri.toString()
                 cm.setPrimaryClip(ClipData.newUri(ctx.contentResolver, "PC picture", uri))
             }
         }

@@ -12,7 +12,8 @@ import { writeFileAtomic } from "./atomic_write.js";
 const key = crypto.randomBytes(24).toString("hex");
 const WAIT_MS = 280_000;
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "approve-hook.js");
-const trusted = new Set();
+const trusted = new Map();
+const TRUST_MS = 24 * 3600_000;
 let url = null;
 let settingsFile = null;
 
@@ -49,7 +50,7 @@ export function keyMatches(given) {
 
 /** "Allow all" on the phone: later requests from the same agent session skip the prompt. */
 export function trust(agentSession) {
-  if (agentSession) trusted.add(String(agentSession));
+  if (agentSession) trusted.set(String(agentSession), Date.now() + TRUST_MS);
 }
 
 function describe(tool, input) {
@@ -64,7 +65,12 @@ function describe(tool, input) {
 
 /** Resolves to "allow", "deny" or "none" (nobody answered; the agent's own prompt takes over). */
 export async function request({ owner, agentSession, tool, input, cwd }) {
-  if (agentSession && trusted.has(String(agentSession))) return { decision: "allow" };
+  if (agentSession) {
+    const key = String(agentSession);
+    const until = trusted.get(key);
+    if (until && until > Date.now()) return { decision: "allow" };
+    if (until) trusted.delete(key);
+  }
   const p = proposals.create({
     ...describe(String(tool || ""), input),
     detail: {
@@ -72,6 +78,7 @@ export async function request({ owner, agentSession, tool, input, cwd }) {
       input: input || {},
       cwd: cwd || "",
       agentSession: agentSession || "",
+      hook: true,
     },
     sessionId: owner || "unknown",
   });

@@ -137,8 +137,13 @@ fun DesktopScreen(
     LaunchedEffect(ws.desktopCodec) { videoPlayer?.setCodec(ws.desktopCodec) }
     // PC sound plays through an AAC decoder only while the stream is on and sound is wanted.
     DisposableEffect(ws.desktopAudio, ws.desktopStreaming) {
-        val player = if (ws.desktopAudio && ws.desktopStreaming) AacPlayer().also { ws.audioSink = it::feed } else null
-        onDispose { ws.audioSink = null; player?.release() }
+        val player = if (ws.desktopAudio && ws.desktopStreaming) AacPlayer() else null
+        val sink: ((ByteArray) -> Unit)? = player?.let { p -> { b -> p.feed(b) } }
+        if (sink != null) ws.audioSink = sink
+        onDispose {
+            if (ws.audioSink === sink) ws.audioSink = null
+            player?.release()
+        }
     }
     // The stream only runs while the app is visible.
     LifecycleStartEffect(ws) {
@@ -257,6 +262,7 @@ fun DesktopScreen(
     // A keyboard attached to the phone types straight into the PC, with keys held as long as they are held here.
     val keyFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { keyFocus.requestFocus() }
+    LaunchedEffect(showKeys) { if (!showKeys) keyFocus.requestFocus() }
     @Composable
     fun Picture(mod: Modifier) {
         Box(mod.onSizeChanged { boxSize = it }) {
@@ -785,13 +791,17 @@ private fun videoView(
     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         var player: H264Player? = null
         var surface: Surface? = null
+        var active = true
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+            active = true
             // A surface that comes back (layout change) must not leave the previous decoder running beside this one.
             player?.let { it.release(); onGone(it) }
             surface?.release()
             val s = Surface(st).also { surface = it }
             // The decoder calls back on its own thread; the restart touches UI state, so it runs on main.
-            val p = H264Player(s, onSize = { vw, vh -> post { onSize(IntSize(vw, vh)) } }, onLost = { post { ws.desktopStartVideo() } }, onShown = ws::frameShown, codec = ws.desktopCodec)
+            val p = H264Player(s, onSize = { vw, vh -> post { onSize(IntSize(vw, vh)) } }, onLost = {
+                post { if (active && ws.videoSink === this.sink) ws.desktopStartVideo() }
+            }, onShown = ws::frameShown, codec = ws.desktopCodec)
             player = p
             onPlayer(p)
             val sink: (ByteArray) -> Unit = p::feed
@@ -801,6 +811,7 @@ private fun videoView(
         }
         var sink: ((ByteArray) -> Unit)? = null
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+            active = false
             // Only our own sink is cleared: a view torn down after its replacement attached would cut the live one off.
             if (ws.videoSink === sink) ws.videoSink = null
             sink = null

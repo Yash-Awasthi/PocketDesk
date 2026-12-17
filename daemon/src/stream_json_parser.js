@@ -95,8 +95,8 @@ export class StreamJsonParser {
 
     this.messageCount++;
     if (msg.usage) {
-      this.totalInputTokens += msg.usage.input_tokens;
-      this.totalOutputTokens += msg.usage.output_tokens;
+      this.totalInputTokens += Number(msg.usage.input_tokens) || 0;
+      this.totalOutputTokens += Number(msg.usage.output_tokens) || 0;
     }
 
     const parts = [];

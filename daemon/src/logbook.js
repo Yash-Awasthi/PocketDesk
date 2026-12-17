@@ -44,7 +44,7 @@ export function redact(value, depth = 0) {
 
 /** The one line shape: ISO time, event name, redacted fields. */
 export function record(event, data = {}, now = new Date()) {
-  return JSON.stringify({ ts: now.toISOString(), event, ...redact(data) }) + "\n";
+  return JSON.stringify({ ...redact(data), ts: now.toISOString(), event }) + "\n";
 }
 
 /** Append [line] to [file], moving the file aside once it would exceed [maxBytes]. */

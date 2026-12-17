@@ -90,7 +90,7 @@ fun FilesScreen(ws: WsClient) {
     val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var deletingMany by remember { mutableStateOf(false) }
 
-    fun refresh() { listing?.path?.let { ws.browse(it, hidden) } }
+    fun refresh() { ws.dirListing?.path?.let { ws.browse(it, hidden) } }
     // A batch of operations refreshes the listing once, after the last result.
     var pendingOps by remember { mutableStateOf(0) }
     fun fileOp(op: String, path: String, to: String? = null) { pendingOps++; ws.fileOp(op, path, to) }

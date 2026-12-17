@@ -74,17 +74,20 @@ async function pageUrl() {
   try {
     cfg = JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8"));
   } catch {}
-  const main = Number(cfg.port) || 8765,
-    local = main + 10,
+  const main = daemonPort,
+    local = Number(process.env.RH_LOCAL_PORT) || main + 10,
     nonce = crypto.randomBytes(16).toString("hex");
   const want = crypto.createHmac("sha256", token).update(nonce).digest("hex");
   const got = await fetch(`http://127.0.0.1:${local}/prove?n=${nonce}`, { signal: AbortSignal.timeout(3000) })
     .then((r) => r.text())
     .catch(() => "");
   const k = encodeURIComponent(token);
+  const cert = cfg.tls?.cert || path.join(home, "tls", "cert.pem");
+  const key = cfg.tls?.key || path.join(home, "tls", "key.pem");
+  const tls = Boolean(cfg.tls?.enabled) && fs.existsSync(cert) && fs.existsSync(key);
   return got === want
     ? `http://localhost:${local}/pair?k=${k}`
-    : `${cfg.tls?.enabled ? "https" : "http"}://localhost:${main}/pair?k=${k}`;
+    : `${tls ? "https" : "http"}://localhost:${main}/pair?k=${k}`;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -135,7 +138,7 @@ async function stop() {
         // after the socket was created is not its owner. Unique pids, so a dead one is never hit twice.
         `@(${holders}) | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.StartTime -le $_.CreationTime) { $p.Id } } | Sort-Object -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null };` +
         // The PowerShell capture/input helpers run from the data folder, not from the daemon's process tree.
-        `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('${path.join(home, "helpers")}', [StringComparison]::OrdinalIgnoreCase) -ge 0 } |` +
+        `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('${path.join(home, "helpers").replace(/'/g, "''")}', [StringComparison]::OrdinalIgnoreCase) -ge 0 } |` +
         ` ForEach-Object { taskkill /T /F /PID $_.ProcessId 2>$null | Out-Null }`,
     );
     for (let i = 0; i < 40 && (await Promise.all(ports.map(listening))).some(Boolean); i++) await sleep(250);
@@ -196,10 +199,11 @@ if (cmd === "--version" || cmd === "version") {
   // Ctrl+] leaves the terminal running, as telnet's escape does. PowerShell turns on win32-input-mode,
   // after which keys arrive as ESC[Vk;Sc;Char;Down;Ctrl;Repeat_ and Ctrl+] is char 29.
   const DETACH = /\x1d|\x1b\[\d*;\d*;29;1;\d*;\d*_/; // eslint-disable-line no-control-regex -- matching raw terminal bytes is the point
-  process.stdin.on("data", (d) => {
+  process.stdin.on("data", async (d) => {
     const m = DETACH.exec(d.toString("latin1"));
     if (!m) return call("POST", `/term/${id}/in`, { data: d.toString() });
-    if (m.index > 0) call("POST", `/term/${id}/in`, { data: d.subarray(0, m.index).toString() });
+    if (m.index > 0)
+      await call("POST", `/term/${id}/in`, { data: d.subarray(0, m.index).toString() }).catch(() => {});
     done("detached");
   });
   // Modes the shell switched on in this window (win32 input, focus reports) must not outlive it.

@@ -9,9 +9,9 @@ export function createRoutes(ctx) {
 
   /** The `?k=` key is the pairing token itself, compared in constant time. */
   function keyOk(req) {
-    const key = new URL(req.url, "http://x").searchParams.get("k") || "";
-    const t = token();
-    return key.length === t.length && crypto.timingSafeEqual(Buffer.from(key), Buffer.from(t));
+    const key = Buffer.from(new URL(req.url, "http://x").searchParams.get("k") || "");
+    const t = Buffer.from(token());
+    return key.length === t.length && crypto.timingSafeEqual(key, t);
   }
 
   const routes = [

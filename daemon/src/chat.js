@@ -52,7 +52,10 @@ const IMAGE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp
  */
 export function saveAttachments(chatId, images) {
   if (!Array.isArray(images) || !images.length) return [];
-  fs.mkdirSync(path.join(ATTACH_DIR, chatId), { recursive: true });
+  const id = String(chatId ?? "");
+  const dir = path.resolve(ATTACH_DIR, id);
+  if (!id || path.dirname(dir) !== ATTACH_DIR) return [];
+  fs.mkdirSync(dir, { recursive: true });
   const paths = [];
   for (const img of images.slice(0, MAX_IMAGES)) {
     const ext = IMAGE_EXT[img?.mime];
@@ -64,7 +67,7 @@ export function saveAttachments(chatId, images) {
       continue;
     }
     if (!buf.length || buf.length > MAX_IMAGE_BYTES) continue;
-    const file = path.join(ATTACH_DIR, chatId, `${Date.now()}-${paths.length}.${ext}`);
+    const file = path.join(dir, `${Date.now()}-${paths.length}.${ext}`);
     fs.writeFileSync(file, buf);
     paths.push(file);
   }
@@ -181,6 +184,8 @@ export function forkChat(id, atMessageIndex = -1, { cwd, env } = {}) {
     env: env && typeof env === "object" ? { ...(c.env ?? {}), ...env } : c.env ? { ...c.env } : null,
     state: "idle",
     transcript: c.transcript.slice(0, cut).map((it) => ({ ...it })),
+    cliSession: null,
+    turn: 0,
     created: Date.now(),
     proc: null,
     subs: new Set(),
@@ -270,6 +275,8 @@ export function detach(ws, id) {
 }
 
 /** [once] overrides the chat's model and permission mode for this turn only (null model = the CLI default). */
+const isBusy = (c) => c.state === "running" || c.state === "waiting";
+
 export function sendUserMessage(c, rawText, once = {}) {
   // @file mentions (hermes-android/mobvibe): inline PC-side files before the
   // prompt reaches the agent, anchored at the chat's cwd.
@@ -280,7 +287,7 @@ export function sendUserMessage(c, rawText, once = {}) {
     text = ex.text;
     mentionReport = ex.mentions;
   } catch {}
-  if (!text.trim() || (c.proc && c.state === "running")) return false;
+  if (!text.trim() || isBusy(c)) return false;
   c.transcript.push({ role: "user", text });
   push(c, { type: "chatuser", id: c.id, text });
   if (mentionReport?.length) push(c, { type: "chatmentions", id: c.id, mentions: mentionReport });
@@ -301,7 +308,7 @@ const CLAUDE_MODES = {
 };
 
 function runTurn(c, prompt, once = {}) {
-  if (c.proc && c.state === "running") return false;
+  if (isBusy(c)) return false;
   const continuing = c.turn > 0 && c.resumeArgs && c.resumeArgs.length > 0;
   const model = once.model !== undefined ? once.model : c.model;
   const modelCfg = !model
@@ -376,6 +383,7 @@ function runTurn(c, prompt, once = {}) {
   };
 
   const onChunk = (d) => {
+    if (c.proc !== proc) return;
     const s = decoder.write(d);
     if (PARSERS[c.format]) {
       outBuf += s;
@@ -395,12 +403,14 @@ function runTurn(c, prompt, once = {}) {
     "data",
     PARSERS[c.format]
       ? (d) => {
+          if (c.proc !== proc) return;
           errBuf = (errBuf + d).slice(-4000);
         }
       : onChunk,
   );
   proc.on("error", (e) => {
     if (c.proc !== proc) return;
+    c.proc = null;
     c.state = "error";
     appendSystem(c, e.message);
     push(c, { type: "chatdelta", id: c.id, text: "\n[spawn failed] " + e.message });
@@ -408,13 +418,13 @@ function runTurn(c, prompt, once = {}) {
   });
 
   proc.on("close", (code) => {
+    // A finished/cancelled turn lets the next one start before this process exits; it must not clobber that turn.
+    if (c.proc !== proc) return;
+    c.proc = null;
     if (outBuf.trim()) handleLine(c, outBuf, emitText);
     outBuf = "";
     decoder.end();
     if (code !== 0 && errBuf.trim()) emitText("\n" + errBuf.trim());
-    // A finished turn lets the next one start before this process exits; it must not clobber that turn.
-    if (c.proc !== proc) return;
-    c.proc = null;
     if (c.state === "idle" && code === 0) return;
     if (c.state !== "error") {
       c.state = code === 0 ? "idle" : "error";
@@ -781,10 +791,11 @@ export function cancel(c) {
     else killProc();
     c.proc = null;
   }
-  if (c.state === "running") {
+  if (c.state === "running" || c.state === "waiting") {
     c.state = "idle";
     appendSystem(c, "[cancelled]");
     push(c, { type: "chatdelta", id: c.id, text: "\n[cancelled]" });
+    saveHistory(c);
     pushState(c);
   }
   return true;

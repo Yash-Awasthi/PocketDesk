@@ -7,7 +7,8 @@ import { configDir } from "./config.js";
 export const RECORD_FLAG = path.join(configDir, "record-sessions");
 export const RECORDINGS = path.join(configDir, "recordings");
 
-const stamp = () => new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+const stamp = () =>
+  new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23) + "-" + Math.random().toString(36).slice(2, 6);
 const safe = (s) =>
   String(s || "")
     .replace(/[^\w.-]+/g, "_")
@@ -188,6 +189,7 @@ export class Recorder {
     } catch (e) {
       return this.log("recording_failed", { error: e.message });
     }
+    proc.stdin.on("error", () => {});
     let err = "";
     proc.stderr.on("data", (d) => {
       err = (err + d).slice(-500);
@@ -223,6 +225,9 @@ export class Recorder {
       pruneRecordings(this.recordings);
       const file = path.join(this.recordings, `terminal-${stamp()}-${safe(harnessId)}-${id}.cast`);
       const out = fs.createWriteStream(file);
+      out.on("error", () => {
+        this.casts.delete(id);
+      });
       out.write(
         JSON.stringify({
           version: 2,

@@ -65,11 +65,12 @@ object Peer {
     }
 
     fun stopHost(ctx: Context) {
+        val peerWasViewing = host?.channel != null
         host?.close()
         host = null
         qr = null
         viewer = null
-        if (PhoneShare.sharing) PhoneShare.stop(ctx)
+        if (peerWasViewing && PhoneShare.sharing) PhoneShare.stop(ctx)
     }
 
     /** Connects to the phone behind [text], a scanned pocketdesk://peer QR: Wi-Fi first, then iroh. */

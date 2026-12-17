@@ -165,12 +165,16 @@ class MainActivity : ComponentActivity() {
     private fun Root() {
         val client = Link.client
         LaunchedEffect(client.issuedToken) {
-            val (url, token) = client.issuedToken ?: return@LaunchedEffect
+            val value = client.issuedToken ?: return@LaunchedEffect
+            val (url, token) = value
             updateBook { if (it.url == url || it.fallback == url) it.copy(token = token) else it }
+            client.clearIssuedToken(value)
         }
         LaunchedEffect(client.irohUpdate) {
-            val (url, fallback) = client.irohUpdate ?: return@LaunchedEffect
+            val value = client.irohUpdate ?: return@LaunchedEffect
+            val (url, fallback) = value
             updateBook { if (it.url == url) it.copy(fallback = fallback) else it }
+            client.clearIrohUpdate(value)
         }
         LaunchedEffect(client) {
             client.events.collect { ev ->
@@ -367,6 +371,6 @@ class MainActivity : ComponentActivity() {
         private val bookLock = Any()
 
         @Volatile
-        var foreground: Boolean = true
+        var foreground: Boolean = false
     }
 }

@@ -3,6 +3,7 @@
 import os from "node:os";
 
 const cpuTimes = { idle: 0, total: 0 };
+let lastPercent = null;
 
 function cpuUsagePercent() {
   const cpus = os.cpus();
@@ -23,7 +24,8 @@ function cpuUsagePercent() {
   const dTotal = total - cpuTimes.total;
   cpuTimes.idle = idle;
   cpuTimes.total = total;
-  return dTotal > 0 ? Math.round((1 - dIdle / dTotal) * 100) : null;
+  if (dTotal > 0) lastPercent = Math.round((1 - dIdle / dTotal) * 100);
+  return lastPercent;
 }
 
 export function hostStats() {

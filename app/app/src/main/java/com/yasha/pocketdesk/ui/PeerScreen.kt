@@ -181,7 +181,6 @@ private fun JoinPanel(close: () -> Unit) {
             OutlinedButton(onClick = close) { Text("✕") }
         }
     }
-    DisposableEffect(Unit) { onDispose { Peer.videoSink = null } }
 }
 
 /** Hardware decode of the other phone's screen; a new surface asks it for a fresh keyframe. */
@@ -189,6 +188,7 @@ private fun peerVideo(ctx: android.content.Context) = TextureView(ctx).apply {
     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         var player: H264Player? = null
         var surface: Surface? = null
+        var sink: ((ByteArray) -> Unit)? = null
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
             // A returning surface replaces the decoder; the old one must not keep running beside it.
             player?.release()
@@ -196,13 +196,18 @@ private fun peerVideo(ctx: android.content.Context) = TextureView(ctx).apply {
             val s = Surface(st).also { surface = it }
             val p = H264Player(s, onSize = { _, _ -> }, onLost = { Peer.requestKeyframe() })
             player = p
-            Peer.videoSink = p::feed
+            val newSink: (ByteArray) -> Unit = p::feed
+            sink = newSink
+            Peer.videoSink = newSink
             Peer.requestKeyframe()
         }
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-            Peer.videoSink = null
+            if (Peer.videoSink === sink) Peer.videoSink = null
+            sink = null
             player?.release()
+            player = null
             surface?.release()
+            surface = null
             return true
         }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}

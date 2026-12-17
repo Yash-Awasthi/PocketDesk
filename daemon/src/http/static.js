@@ -33,9 +33,21 @@ export function createStatic(publicDir) {
       if (!(req.url.startsWith("/vendor/") || req.url.startsWith("/ui/"))) return false;
       if (req.url.includes("..") || !/^[\w/.-]+$/.test(req.url)) return false;
       const file = path.join(publicDir, req.url);
-      if (!fs.existsSync(file)) return false;
+      let st;
+      try {
+        st = fs.statSync(file);
+      } catch {
+        return false;
+      }
+      if (!st.isFile()) return false;
+      let body;
+      try {
+        body = fs.readFileSync(file);
+      } catch {
+        return false;
+      }
       res.writeHead(200, { "content-type": contentType(req.url), "cache-control": "no-cache" });
-      res.end(fs.readFileSync(file));
+      res.end(body);
       return true;
     },
     /** The service worker, which must control the plain-HTTP LAN page too, so it has no guard. */

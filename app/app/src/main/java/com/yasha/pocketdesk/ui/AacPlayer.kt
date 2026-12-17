@@ -31,35 +31,46 @@ class AacPlayer {
     }
 
     private fun run() {
-        val first = try { queue.poll(5, TimeUnit.SECONDS) } catch (_: InterruptedException) { return } ?: return
-        val hdr = adtsHeader(first) ?: return
-        val codec = try { MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) } catch (_: Exception) { return }
-        // An AudioTrack the device refuses (rate, channels, no audio route) throws; on this bare thread that ended the app.
-        val track = try { buildTrack(hdr.rate, hdr.channels) } catch (_: Exception) { runCatching { codec.release() }; return }
-        try {
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, hdr.rate, hdr.channels)
-            // csd-0: AudioSpecificConfig — object type 2 (AAC-LC), the rate index and channel count.
-            val csd = byteArrayOf(((2 shl 3) or (hdr.rateIndex shr 1)).toByte(), ((hdr.rateIndex shl 7) or (hdr.channels shl 3)).toByte())
-            format.setByteBuffer("csd-0", ByteBuffer.wrap(csd))
-            codec.configure(format, null, null, 0)
-            codec.start()
-            track.play()
-            val info = MediaCodec.BufferInfo()
-            var pkt: ByteArray? = first
-            while (running) {
-                val f = pkt ?: queue.poll(10, TimeUnit.MILLISECONDS)
-                pkt = null
-                if (f != null) feedCodec(codec, f)
-                drain(codec, track, info)
+        while (running) {
+            val first = try { queue.poll(250, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { return } ?: continue
+            val hdr = adtsHeader(first) ?: continue
+            val codec = try { MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) } catch (_: Exception) {
+                try { Thread.sleep(500) } catch (_: InterruptedException) { return }
+                continue
             }
-        } catch (_: InterruptedException) {
-        } catch (_: Exception) {
-            // Decode errors just silence the PC audio; the picture keeps going.
-        } finally {
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
-            runCatching { track.stop() }
-            runCatching { track.release() }
+            // An AudioTrack the device refuses (rate, channels, no audio route) throws; on this bare thread that ended the app.
+            val track = try { buildTrack(hdr.rate, hdr.channels) } catch (_: Exception) {
+                runCatching { codec.release() }
+                try { Thread.sleep(500) } catch (_: InterruptedException) { return }
+                continue
+            }
+            try {
+                val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, hdr.rate, hdr.channels)
+                // csd-0: AudioSpecificConfig — object type 2 (AAC-LC), the rate index and channel count.
+                val csd = byteArrayOf(((2 shl 3) or (hdr.rateIndex shr 1)).toByte(), ((hdr.rateIndex shl 7) or (hdr.channels shl 3)).toByte())
+                format.setByteBuffer("csd-0", ByteBuffer.wrap(csd))
+                codec.configure(format, null, null, 0)
+                codec.start()
+                track.play()
+                val info = MediaCodec.BufferInfo()
+                var pkt: ByteArray? = first
+                while (running) {
+                    val f = pkt ?: queue.poll(100, TimeUnit.MILLISECONDS)
+                    pkt = null
+                    if (f != null) feedCodec(codec, f)
+                    drain(codec, track, info)
+                }
+            } catch (_: InterruptedException) {
+                return
+            } catch (_: Exception) {
+                // Decode errors rebuild the decoder after a short pause instead of silencing PC audio for good.
+                try { Thread.sleep(200) } catch (_: InterruptedException) { return }
+            } finally {
+                runCatching { codec.stop() }
+                runCatching { codec.release() }
+                runCatching { track.stop() }
+                runCatching { track.release() }
+            }
         }
     }
 

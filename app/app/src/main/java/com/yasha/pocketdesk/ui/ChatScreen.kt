@@ -227,10 +227,13 @@ private fun ChatConversation(ws: WsClient, chatId: String, onClose: () -> Unit) 
 
     // Attach on open so the daemon replays the transcript and streams deltas
     // (without attach only the creating client ever sees a chat's content).
-    LaunchedEffect(chatId) { ws.attach(chatId) }
     androidx.compose.runtime.DisposableEffect(chatId) {
+        ws.attach(chatId)
         ws.viewingChat = chatId
-        onDispose { if (ws.viewingChat == chatId) ws.viewingChat = null }
+        onDispose {
+            if (ws.viewingChat == chatId) ws.viewingChat = null
+            ws.detach(chatId)
+        }
     }
     // Model and permission mode for the next message only; null keeps the chat's own setting.
     var nextModel by remember { mutableStateOf<String?>(null) }
