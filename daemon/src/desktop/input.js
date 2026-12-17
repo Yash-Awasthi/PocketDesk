@@ -50,7 +50,7 @@ export class InputController extends EventEmitter {
       this._axRequested = true;
       /** @type {any} */ (this).requestPermissions().catch(() => {});
     }
-    return { ok: !!r?.ok, error: inputError(r?.error) };
+    return { ok: !!r?.ok, error: inputError(r?.error, r?.detail) };
   }
 
   /**
@@ -195,5 +195,12 @@ export class InputController extends EventEmitter {
         busy = false;
       }
     }, 500);
+  }
+
+  /** Stop every clipboard holder (dispose), not just the default viewer holder. */
+  stopClipboard() {
+    this.clipHolders?.clear();
+    clearInterval(this.clipTimer);
+    this.clipTimer = null;
   }
 }

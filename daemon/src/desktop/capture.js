@@ -1806,22 +1806,33 @@ export class PsHelper {
     );
   }
 
+  _failWaiters() {
+    for (const w of this.waiters.values()) {
+      clearTimeout(w.timer);
+      w.resolve({ ok: false, error: "helper_died" });
+    }
+    this.waiters.clear();
+  }
+
   async ensure() {
-    if (this.proc && this.proc.exitCode === null) return;
     if (this.starting) return this.starting;
+    if (this.proc && this.proc.exitCode === null) return;
     this.starting = (async () => {
       // A helper that cannot start (no swiftc, a failed compile) leaves cmd() answering helper_not_running.
+      let proc;
       try {
-        this.proc = this._launch();
+        proc = this._launch();
       } catch {
         this.proc = null;
         return;
       }
+      this.proc = proc;
       this.buf = "";
       this.stderrTail = "";
       this.failed = "";
-      this.proc.stdout.setEncoding("utf8");
-      this.proc.stdout.on("data", (d) => {
+      proc.stdout.setEncoding("utf8");
+      proc.stdout.on("data", (d) => {
+        if (this.proc !== proc) return;
         this.buf += d;
         let nl;
         while ((nl = this.buf.indexOf("\n")) >= 0) {
@@ -1845,22 +1856,27 @@ export class PsHelper {
         }
       });
       // Never swallowed: when Add-Type fails, this is the only explanation the user gets.
-      this.proc.stderr.setEncoding("utf8");
-      this.proc.stderr.on("data", (d) => {
+      proc.stderr.setEncoding("utf8");
+      proc.stderr.on("data", (d) => {
+        if (this.proc !== proc) return;
         this.stderrTail = (this.stderrTail + d).slice(-4000);
       });
-      this.proc.on("close", () => {
+      proc.stdin.on("error", () => {});
+      proc.on("error", (e) => {
+        if (this.proc !== proc) return;
+        this.stderrTail = (this.stderrTail + " " + (e?.message || String(e))).slice(-4000);
         this.proc = null;
-        for (const w of this.waiters.values()) {
-          clearTimeout(w.timer);
-          w.resolve({ ok: false, error: "helper_died" });
-        }
-        this.waiters.clear();
+        this._failWaiters();
+      });
+      proc.on("close", () => {
+        if (this.proc !== proc) return;
+        this.proc = null;
+        this._failWaiters();
       });
       // Wait until the helper answers a ping (assembly load takes ~1-2s).
       for (let i = 0; i < 25; i++) {
         await sleep(150);
-        if (!this.proc) break;
+        if (this.proc !== proc) break;
         const r = await this.cmd({ op: "ping" }, 4000).catch(() => null);
         if (r?.ok) return;
       }
@@ -1869,13 +1885,15 @@ export class PsHelper {
         this.stderrTail.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(" ") ||
         "the helper did not start"
       ).slice(0, 400);
-      if (this.proc)
+      if (this.proc === proc) {
         try {
-          this.proc.kill();
+          proc.kill();
         } catch {
           /* already gone */
         }
-      this.proc = null;
+        this.proc = null;
+        this._failWaiters();
+      }
     })();
     try {
       await this.starting;
@@ -2660,6 +2678,7 @@ export class MacVideoNative {
       });
       proc.once("error", () => resolve());
     });
+    proc.on("error", () => {});
     // Resolve once the first video record arrives (capture is working), or null if it dies first.
     const ready = new Promise((resolve) => {
       let done = false;
@@ -2984,6 +3003,7 @@ export class DesktopController extends InputController {
   _stopLoop() {
     if (this.captureTimer) clearInterval(this.captureTimer);
     this.captureTimer = null;
+    this.lastFrame = null;
   }
 
   async captureOnce() {
@@ -3115,6 +3135,7 @@ export class DesktopController extends InputController {
         return;
       }
       const r = await this.helperCapture.cmd({ op: "holes" }, 3000);
+      if (!this.redMode) return;
       if (!r?.ok) return;
       const holes = Array.isArray(r.holes) ? r.holes : [];
       const named = holes.find((h) => h.title) || holes[0] || null;
@@ -3122,6 +3143,7 @@ export class DesktopController extends InputController {
       // Find the app's main window by name: its affinity is cleared by the gate, so it leaves the
       // hole list, and a protected child must never pull the cover away from where the canary is.
       const f = await this.helperCapture.cmd({ op: "find", process: "rank" }, 3000).catch(() => null);
+      if (!this.redMode) return;
       const found = Number(f?.window?.hwnd) || 0;
       const target = coverChoice(found, holes, this.coverHwnd);
       if (target && target !== this.coverHwnd) this.coverHwnd = target;
@@ -3139,6 +3161,7 @@ export class DesktopController extends InputController {
       const mg = monitorGateCommand(true, f?.window);
       if (mg && (mg.pid !== this.monitorPid || found !== this.monitorHwnd)) {
         const patched = await this.helperCapture.cmd(mg, 4000).catch(() => null);
+        if (!this.redMode) return;
         if (patched?.ok) {
           this.monitorPid = mg.pid;
           this.monitorHwnd = found;
@@ -3146,7 +3169,9 @@ export class DesktopController extends InputController {
       }
       // The cover is the cheap part: put it up before the gates, which can take seconds.
       await this._cover();
+      if (!this.redMode) return;
       for (const gate of gateCommands(true, holes)) {
+        if (!this.redMode) return;
         const res = await this.helperCapture.cmd(gate, 5000).catch(() => null);
         if (!res?.ok) {
           const hole = holes.find((h) => Number(h.hwnd) === gate.hwnd) || holes[0] || null;
@@ -3564,7 +3589,7 @@ export class DesktopController extends InputController {
     // lets watchProtected(false) stop it and take the canary cover down with it.
     this.redMode = false;
     this.watchCursor(false);
-    this.watchClipboard(false);
+    this.stopClipboard();
     this.watchProtected(false);
     this._dropMonitorGate();
     this.setCaptureAllowed(false);

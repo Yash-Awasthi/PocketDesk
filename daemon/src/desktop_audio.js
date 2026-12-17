@@ -11,7 +11,7 @@ export function pulseMonitorSource(run = (c, a) => execFileSync(c, a, { encoding
   } catch {
     /* pactl missing or no sink */
   }
-  return "default";
+  return "@DEFAULT_MONITOR@";
 }
 
 // Loopback capture of the default output, in its own process: the first stderr line is the
@@ -166,18 +166,27 @@ export class DesktopAudio extends EventEmitter {
       return;
     }
     this.procs.push(loop);
-    loop.on("exit", () => this.stop());
+    const current = () => this.procs.includes(loop);
+    loop.on("error", () => {
+      if (current()) this.stop();
+    });
+    loop.on("exit", () => {
+      if (current()) this.stop();
+    });
     let head = "";
+    let gotHead = false;
     const onHead = (d) => {
+      if (gotHead) return; // keep the stderr listener attached so the child never blocks
       head += d;
       const nl = head.indexOf("\n");
       if (nl < 0) return;
-      loop.stderr.off("data", onHead);
+      gotHead = true;
       let fmt;
       try {
         fmt = JSON.parse(head.slice(0, nl));
       } catch {
-        return this.stop();
+        if (current()) this.stop();
+        return;
       }
       const enc = this._encode(rawInput(fmt));
       if (enc) loop.stdout.pipe(enc.stdin).on("error", () => {});
@@ -204,8 +213,13 @@ export class DesktopAudio extends EventEmitter {
     proc.stdout.on("data", (chunk) => {
       for (const f of adts.push(chunk)) this.emit("audio", f);
     });
-    proc.on("error", () => this.stop());
-    proc.on("exit", () => this.stop());
+    const current = () => this.procs.includes(proc);
+    proc.on("error", () => {
+      if (current()) this.stop();
+    });
+    proc.on("exit", () => {
+      if (current()) this.stop();
+    });
     return proc;
   }
 

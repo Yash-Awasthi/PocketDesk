@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { AdtsReader, rawInput, pulseMonitorSource } from "../src/desktop_audio.js";
 import remoteHandlers from "../src/handlers/remote.js";
 
-test("the pulse capture source is the default sink's monitor, falling back to default", () => {
+test("the pulse capture source is the default sink's monitor, falling back to the default monitor", () => {
   assert.equal(
     pulseMonitorSource(() => "alsa_output.pci-0000_00_1f.3.analog-stereo\n"),
     "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor",
@@ -13,7 +13,7 @@ test("the pulse capture source is the default sink's monitor, falling back to de
     pulseMonitorSource(() => {
       throw new Error("pactl missing");
     }),
-    "default",
+    "@DEFAULT_MONITOR@",
   );
 });
 
