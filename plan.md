@@ -19,7 +19,7 @@ ack-based lag measure, and the ws-shaped socket surface the rest of the daemon r
 | Cached datagram size | Done (D) |
 | GOP stream leak on fast keyframes | Done (E) |
 | Flaky `smoke-chat` test | Done, hardened (F) |
-| Node binding takes `Buffer` | Open, blocked upstream (G) |
+| Node binding takes `Buffer` | Deferred (G) |
 
 ## Done
 
@@ -94,7 +94,10 @@ await; both streams are closed and only the second carries later deltas.
 (`--test-concurrency=2`) and passes alone. Likely a shared temp directory or git worktree name between
 concurrent tests. Find the shared resource and make it unique per test.
 
-### G. Node binding takes `Buffer` (blocked upstream)
+### G. Node binding takes `Buffer` — Deferred
+
+Deferred: daemon CPU is not a constraint, and this is daemon-only. The phone uses `iroh-android`, which already
+passes `ByteArray` as raw bytes, so it gains nothing. Revisit if daemon CPU on the iroh path becomes a problem.
 
 `@number0/iroh` 1.2.0 `writeAll` rejects `Buffer` and `Uint8Array` (`Failed to get Array length`). Every write
 still does `Array.from(batch)` (`iroh_link.js` ~246) and every read copies a number array
@@ -103,7 +106,7 @@ still does `Array.from(batch)` (`iroh_link.js` ~246) and every read copies a num
 - Preferred: upstream PR to the iroh JS binding taking `Buffer`/`Uint8Array` for `write`, `writeAll`,
   `sendDatagram`, and returning `Buffer` from `read`, `readExact`, `readDatagram` (napi-rs supports both
   without a copy).
-- Meanwhile, optional: a patched build pinned in `daemon/package.json`.
+- Future option: a patched build of the binding pinned in `daemon/package.json` until upstream takes it.
 - Then remove every `Array.from`, `[...Buffer.from(...)]` and number-array copy in `daemon/src/iroh_link.js`,
   and rerun B.
 
@@ -118,4 +121,3 @@ still does `Array.from(batch)` (`iroh_link.js` ~246) and every read copies a num
 
 - B shows no regression from 8.6 ms / 13.0% on iroh and none on ws.
 - C to F fixed with tests; daemon tests, lint, format and typecheck pass; app unit tests, build and lint pass.
-- G landed upstream or tracked as an issue.
