@@ -446,7 +446,7 @@ export class IrohSocket extends EventEmitter {
       const buf = Buffer.from(d);
       const move = parsePointerMove(buf);
       if (!move) continue;
-      if (typeof move.seq === "number") {
+      if (typeof move.seq === "number" && Number.isFinite(move.seq)) {
         if (move.seq <= this._lastMoveSeq) continue;
         this._lastMoveSeq = move.seq;
       }

@@ -204,6 +204,12 @@ async function main() {
   conn.sendDatagram(moved(0.7, 3));
   for (let i = 0; i < 20 && datagrams.at(-1)?.fx !== 0.7; i++) await new Promise((r) => setTimeout(r, 50));
   check("a newer datagram move is applied", datagrams.at(-1)?.fx === 0.7);
+  // 1e999 parses to Infinity; it must not become the floor every later move is compared against.
+  conn.sendDatagram([...Buffer.from('{"type":"desktop_mouse","fx":0.75,"fy":0.2,"seq":1e999}')]);
+  await new Promise((r) => setTimeout(r, 100));
+  conn.sendDatagram(moved(0.9, 4));
+  for (let i = 0; i < 20 && datagrams.at(-1)?.fx !== 0.9; i++) await new Promise((r) => setTimeout(r, 50));
+  check("a non-finite seq does not block later moves", datagrams.at(-1)?.fx === 0.9);
   sock.close();
 
   await teardown(tmp);
