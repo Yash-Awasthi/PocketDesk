@@ -27,7 +27,7 @@ Working tree currently has daemon and Android fixes plus these audit docs. No co
 - Daemon handlers: policy gaps, ADB filesystem root/traversal/read/list/upload bugs, view-only enforcement across remote/sources/phone/KVM, watcher cleanup races, computer link timeout/close handling, KVM apply sequencing, SSH user/profile validation, pc_pad spawn errors.
 - Daemon state/core: fs/mentions/attachments security, chat concurrency/cancel/fork/history, scheduler/timeline/plugins/stats/session-store/freebuff/registry/recorder/sessions/maps, HTTP timing/static/TOTP/config/CLI/auth/logging fixes.
 - Android: PcFilesProvider transfer/truncation/timeout, WsClient transfer failures/refusal cleanup/transport teardown, PhoneStorage root/overwrite/symlink guards, IrohLink finish/pump/path fixes, MainActivity foreground/token updates, ShareService keyframe, AacPlayer/H264Player recovery, FilesScreen refresh, ChatScreen detach, Desktop audio/focus/restart guards, RemoteScreen drag/voice, ConnectScreen edit preservation, SSH/Peer UI safety.
-- Remaining open items are limited to the explicitly approval-gated desktop modules (`daemon/src/desktop/*`, `desktop_capture.js`, `desktop_video.js`, `desktop_audio.js`) plus the shared partial helper-listener item DM-07; all other audit items are marked fixed in their docs.
+- Remaining open items: `DM-30`, `DM-52`, `DM-53`, and `DC-18` (explicitly held pending further approval). Approved desktop repairs (DM-03/04/05/06/07/17/18/22/23/24/29/31/32/49) are marked fixed in their docs.
 
 ## Process
 
