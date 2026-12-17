@@ -1,6 +1,7 @@
 package com.yasha.pocketdesk
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -14,6 +15,13 @@ import org.junit.jupiter.api.Test
  * absolute path per platform and no `bin` at all.
  */
 class ProtocolTest {
+
+    @Test
+    fun `hello advertises the phone's capabilities`() {
+        val o = Json.parseToJsonElement(Proto.hello("token")).jsonObject
+        val caps = o["caps"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("audio_stream", "input_datagram"), caps)
+    }
 
     private fun tools(vararg manifests: String) =
         Proto.parseTools(Json.parseToJsonElement("""{"manifests":[${manifests.joinToString(",")}]}"""))

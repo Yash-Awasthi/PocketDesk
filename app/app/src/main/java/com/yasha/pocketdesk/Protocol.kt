@@ -212,10 +212,13 @@ object Proto {
     private fun obj(build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
         buildJsonObject(build).toString()
 
+    val CAPS = listOf("audio_stream", "input_datagram")
+
     fun hello(token: String, totp: String? = null, password: String? = null) = obj {
         put("type", "hello"); put("token", token); totp?.let { put("totp", it) }
         password?.takeIf { it.isNotEmpty() }?.let { put("password", it) }
         put("name", android.os.Build.MODEL); put("platform", "android")
+        put("caps", JsonArray(CAPS.map { JsonPrimitive(it) }))
     }
     fun detect() = obj { put("type", "detect") }
     fun phoneShareStart(w: Int, h: Int, control: Boolean) = obj {

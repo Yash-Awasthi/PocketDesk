@@ -67,7 +67,7 @@ private class MoveBatcher(private val ws: WsClient) {
         dx += x; dy += y
         val now = System.currentTimeMillis()
         if (now - last >= 16 && (abs(dx) >= 1f || abs(dy) >= 1f)) {
-            ws.sendRaw(Proto.remoteMove(dx, dy)); dx = 0f; dy = 0f; last = now
+            ws.remoteMove(dx, dy); dx = 0f; dy = 0f; last = now
         }
     }
 }

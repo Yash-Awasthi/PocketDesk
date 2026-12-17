@@ -107,3 +107,46 @@ test("startIroh's ticketId reads the endpoint id from a ticket", async () => {
     await daemon?.close();
   }
 });
+
+test("a uni stream tagged 0 is audio and does not replace the active GOP stream", async () => {
+  const srv = await endpoint([alpn]);
+  const clientEp = await endpoint();
+  const id = srv.id().toString();
+  const ticket = EndpointTicket.fromAddr(srv.addr()).toString();
+  const accepted = srv.acceptNext().then(async (inc) => {
+    const conn = await (await inc.accept()).connect();
+    await conn.acceptBi();
+    return conn;
+  });
+
+  const client = new IrohClient(clientEp, EndpointTicket, ticket, id);
+  const messages = [];
+  client.on("message", (m) => messages.push(Buffer.from(m).toString()));
+  await Promise.race([once(client, "open"), timeout(15_000, "open")]);
+  const conn = await accepted;
+  const framed = (s) => {
+    const b = Buffer.alloc(4 + Buffer.byteLength(s));
+    b.writeUInt32BE(Buffer.byteLength(s), 0);
+    b.write(s, 4);
+    return [...b];
+  };
+  const waitFor = async (fn) => {
+    for (const end = Date.now() + 5_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
+      if (fn()) return;
+    }
+    throw new Error("message did not arrive");
+  };
+
+  const gop = await conn.openUni();
+  await gop.writeAll([0, 0, 0, 1, ...framed("gop")]);
+  await waitFor(() => messages.includes("gop"));
+  const audio = await conn.openUni();
+  await audio.writeAll([0, 0, 0, 0, ...framed("\x03audio")]);
+  await waitFor(() => messages.includes("\x03audio"));
+  await gop.writeAll(framed("gop2"));
+  await waitFor(() => messages.includes("gop2"));
+  assert.equal(client._progress.g, 1);
+  const closed = once(client, "close");
+  client.close();
+  await Promise.race([closed, timeout(5_000, "close")]);
+});

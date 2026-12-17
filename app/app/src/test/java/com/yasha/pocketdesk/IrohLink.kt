@@ -24,6 +24,8 @@ class IrohLink(
 
     fun send(text: String): Boolean = false
 
+    fun sendDatagram(data: ByteArray): Boolean = false
+
     fun sendVideo(pkt: ByteArray): Boolean = false
 
     fun close() {

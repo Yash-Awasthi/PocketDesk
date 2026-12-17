@@ -19,6 +19,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -51,7 +52,17 @@ class IrohLink(
                 conn = c
                 val bi = c.openBi()
                 val send = bi.send()
-                scope.launch { for (msg in outbox) send.writeAll(frame(msg)) }
+                scope.launch {
+                    for (first in outbox) {
+                        val msgs = ArrayList<ByteArray>()
+                        msgs.add(first)
+                        while (true) {
+                            val next = outbox.tryReceive().getOrNull() ?: break
+                            msgs.add(next)
+                        }
+                        send.writeAll(packFrames(msgs))
+                    }
+                }
                 scope.launch { acceptVideo(c) }
                 scope.launch {
                     while (true) {
@@ -64,10 +75,10 @@ class IrohLink(
                     finish(Regex("\\b(4\\d{3})\\b").find(reason)?.value?.toInt(), reason)
                 }
                 onOpen()
-                val recv = bi.recv()
+                val recv = FrameReader(bi.recv(), MAX_MESSAGE)
                 // Control is UTF-8 JSON (starts with '{'); a leading byte 3 marks an audio packet instead.
                 while (true) {
-                    val m = readMessage(recv)
+                    val m = recv.readFrame() ?: throw java.io.EOFException("stream closed")
                     if (m.isNotEmpty() && m[0].toInt() == 3) onVideo(m) else onText(String(m, Charsets.UTF_8))
                 }
             } catch (t: Throwable) {
@@ -77,6 +88,15 @@ class IrohLink(
     }
 
     fun send(text: String): Boolean = !closed.get() && outbox.trySend(text.toByteArray(Charsets.UTF_8)).isSuccess
+
+    /** One unreliable input datagram, when the connection is up and the message fits its datagram limit. */
+    fun sendDatagram(data: ByteArray): Boolean {
+        if (closed.get()) return false
+        val c = conn ?: return false
+        val max = runCatching { c.maxDatagramSize()?.toLong() }.getOrNull() ?: return false
+        if (max <= 0 || data.size.toLong() > max) return false
+        return runCatching { c.sendDatagram(data); true }.getOrDefault(false)
+    }
 
     private val uploads = Channel<ByteArray>(Channel.UNLIMITED)
     private var uploading = false
@@ -95,23 +115,48 @@ class IrohLink(
                 var gop = 0
                 val configs = HashMap<Int, ByteArray>()
                 val streams = HashMap<Int, computer.iroh.SendStream>()
-                for (p in uploads) {
-                    uploadBacklog.addAndGet(-p.size.toLong())
-                    val slot = p[0].toInt() shr 2
-                    when (p[0].toInt() and 3) {
-                        0 -> configs[slot] = p
-                        1 -> {
-                            // Finished, then its native handle freed: a keyframe a second would otherwise leak one each.
-                            streams.remove(slot)?.let { old -> runCatching { old.finish() }; runCatching { old.close() } }
-                            conn?.openUni()?.also { s ->
-                                s.writeAll(java.nio.ByteBuffer.allocate(4).putInt(++gop).array())
-                                configs[slot]?.let { s.writeAll(frame(it)) }
-                                s.writeAll(frame(p))
-                                streams[slot] = s
+                for (first in uploads) {
+                    val batch = ArrayList<ByteArray>()
+                    batch.add(first)
+                    uploadBacklog.addAndGet(-first.size.toLong())
+                    while (true) {
+                        val next = uploads.tryReceive().getOrNull() ?: break
+                        batch.add(next)
+                        uploadBacklog.addAndGet(-next.size.toLong())
+                    }
+                    val pending = HashMap<Int, ByteArrayOutputStream>()
+                    val strict = HashSet<Int>()
+                    suspend fun flush(slot: Int) {
+                        val out = pending.remove(slot) ?: return
+                        val s = streams[slot] ?: return
+                        val bytes = out.toByteArray()
+                        if (slot in strict) s.writeAll(bytes) else runCatching { s.writeAll(bytes) }
+                    }
+                    for (p in batch) {
+                        val slot = p[0].toInt() shr 2
+                        when (p[0].toInt() and 3) {
+                            0 -> configs[slot] = p
+                            1 -> {
+                                if (slot in pending) flush(slot)
+                                strict.remove(slot)
+                                // Finished, then its native handle freed: a keyframe a second would otherwise leak one each.
+                                streams.remove(slot)?.let { old -> runCatching { old.finish() }; runCatching { old.close() } }
+                                conn?.openUni()?.also { s ->
+                                    val out = ByteArrayOutputStream()
+                                    appendU32(out, ++gop)
+                                    configs[slot]?.let { appendFrame(out, it) }
+                                    appendFrame(out, p)
+                                    pending[slot] = out
+                                    strict.add(slot)
+                                    streams[slot] = s
+                                }
+                            }
+                            else -> if (slot in streams) {
+                                appendFrame(pending.getOrPut(slot) { ByteArrayOutputStream() }, p)
                             }
                         }
-                        else -> streams[slot]?.let { s -> runCatching { s.writeAll(frame(p)) } }
                     }
+                    for (slot in pending.keys.toList()) flush(slot)
                 }
             }
         }
@@ -142,20 +187,35 @@ class IrohLink(
         }
         while (true) {
             val s = c.acceptUni()
-            lock.withLock {
-                current?.let { (old, job) -> job.cancel(); runCatching { old.stop(0uL) } }
-                current = s to scope.launch {
-                    try {
-                        val gop = java.nio.ByteBuffer.wrap(s.readExact(4u)).int.toLong() and 0xffffffffL
-                        var n = 0L
+            scope.launch {
+                try {
+                    val reader = FrameReader(s, MAX_MESSAGE)
+                    val gop = java.nio.ByteBuffer.wrap(reader.readBytes(4)).int.toLong() and 0xffffffffL
+                    if (gop != 0L) {
+                        val job = coroutineContext[Job]!!
+                        lock.withLock {
+                            current?.let { (old, oldJob) -> oldJob.cancel(); runCatching { old.stop(0uL) } }
+                            current = s to job
+                        }
                         progress = gop to 0L
-                        while (true) { onVideo(readMessage(s)); progress = gop to ++n }
-                    } catch (_: Throwable) {
-                    } finally {
-                        // One stream per GOP, about one a second: the native handle is freed here, not left to a GC
-                        // that rarely runs, or a long session piles up streams until the phone runs out of memory.
-                        runCatching { s.close() }
+                        var n = 0L
+                        while (true) {
+                            val m = reader.readFrame() ?: break
+                            onVideo(m)
+                            progress = gop to ++n
+                        }
+                    } else {
+                        // 0 is the long-lived audio stream; it never replaces the active GOP stream or video progress.
+                        while (true) {
+                            val m = reader.readFrame() ?: break
+                            onVideo(m)
+                        }
                     }
+                } catch (_: Throwable) {
+                } finally {
+                    // One stream per GOP, about one a second: the native handle is freed here, not left to a GC
+                    // that rarely runs, or a long session piles up streams until the phone runs out of memory.
+                    runCatching { s.close() }
                 }
             }
         }
@@ -210,14 +270,95 @@ class IrohLink(
         val ALPN = "pocketdesk/1".toByteArray()
         private const val MAX_MESSAGE = 8 shl 20
         private const val CONNECT_TIMEOUT_MS = 15_000L
+    }
+}
 
-        private fun frame(msg: ByteArray): ByteArray =
-            java.nio.ByteBuffer.allocate(4 + msg.size).putInt(msg.size).put(msg).array()
+private const val READ_CHUNK = 64 * 1024
 
-        private suspend fun readMessage(s: RecvStream): ByteArray {
-            val len = java.nio.ByteBuffer.wrap(s.readExact(4u)).int
-            require(len in 0..MAX_MESSAGE) { "bad message length $len" }
-            return s.readExact(len.toUInt())
+private fun appendU32(out: ByteArrayOutputStream, v: Int) {
+    out.write(v ushr 24)
+    out.write(v ushr 16)
+    out.write(v ushr 8)
+    out.write(v)
+}
+
+private fun appendFrame(out: ByteArrayOutputStream, msg: ByteArray) {
+    appendU32(out, msg.size)
+    out.write(msg)
+}
+
+private fun packFrames(msgs: List<ByteArray>): ByteArray {
+    var size = 0
+    for (m in msgs) size += 4 + m.size
+    val out = ByteArrayOutputStream(size)
+    for (m in msgs) appendFrame(out, m)
+    return out.toByteArray()
+}
+
+/** Length-prefixed frames read in large chunks instead of one native read per field. */
+private class FrameReader(private val stream: RecvStream, private val max: Int) {
+    private val buf = ByteArray(READ_CHUNK)
+    private var start = 0
+    private var end = 0
+
+    private suspend fun fill(): Boolean {
+        if (start == end) {
+            start = 0
+            end = 0
+        } else if (end == buf.size) {
+            buf.copyInto(buf, 0, start, end)
+            end -= start
+            start = 0
         }
+        val space = buf.size - end
+        if (space <= 0) return false
+        val data = stream.read(space.toUInt())
+        if (data.isEmpty()) return false
+        data.copyInto(buf, end)
+        end += data.size
+        return true
+    }
+
+    private suspend fun readInto(out: ByteArray, offset: Int, length: Int) {
+        var got = 0
+        while (got < length) {
+            if (start == end && !fill()) throw java.io.EOFException("stream ended mid-frame")
+            val n = minOf(end - start, length - got)
+            buf.copyInto(out, offset + got, start, start + n)
+            start += n
+            got += n
+        }
+    }
+
+    suspend fun readBytes(n: Int): ByteArray {
+        val out = ByteArray(n)
+        readInto(out, 0, n)
+        return out
+    }
+
+    private fun readLength(): Int =
+        ((buf[start].toInt() and 0xff) shl 24) or
+            ((buf[start + 1].toInt() and 0xff) shl 16) or
+            ((buf[start + 2].toInt() and 0xff) shl 8) or
+            (buf[start + 3].toInt() and 0xff)
+
+    /** Reads one frame, or null at a clean end of stream. Oversized frames throw before buffering. */
+    suspend fun readFrame(): ByteArray? {
+        while (end - start < 4) {
+            if (!fill()) {
+                if (end == start) return null
+                throw java.io.EOFException("stream ended mid-frame")
+            }
+        }
+        val len = readLength()
+        require(len in 0..max) { "bad message length $len" }
+        start += 4
+        val out = ByteArray(len)
+        readInto(out, 0, len)
+        if (start == end) {
+            start = 0
+            end = 0
+        }
+        return out
     }
 }

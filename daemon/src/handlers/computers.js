@@ -9,6 +9,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import WebSocket from "ws";
 import { configDir } from "../config.js";
+import { CAPS } from "../iroh_link.js";
 
 const FILE = path.join(configDir, "computers.json");
 export const BIN_PC = 0x50;
@@ -87,6 +88,7 @@ export default function computersHandlers(ctx) {
             name: `${os.hostname()} (PC)`,
             platform: "pc",
             clientId: c.clientId,
+            caps: CAPS,
           }),
         ),
       );

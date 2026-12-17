@@ -5,11 +5,15 @@ import { EventEmitter } from "node:events";
 import { writeFileAtomic } from "./atomic_write.js";
 
 export const ALPN = "pocketdesk/1";
+/** Features each side lists in the handshake; a feature is used only when both sides list it. */
+export const CAPS = ["audio_stream", "input_datagram"];
 const LAG_LIMIT = 1_500_000; // same backlog limit as the ws video path
 const BEHIND_BYTES = 128 << 10;
 // Acks trail by up to a quarter second plus one-way delay; past this the picture is stale.
 const LATE_MS = 1500;
 const MAX_MESSAGE = 8 << 20; // largest control message; checked before auth
+const READ_CHUNK = 64 << 10;
+const AUDIO_PRIO = 2 ** 31 - 2; // just below control and above every GOP stream
 const KIND_CONFIG = 0,
   KIND_KEY = 1;
 
@@ -120,27 +124,125 @@ function keepalive(io) {
   });
 }
 
+/** Length-prefixed frames read in large chunks instead of one native read per field. */
+class FrameReader {
+  constructor(recv, max = MAX_MESSAGE, chunk = READ_CHUNK) {
+    this.recv = recv;
+    this.max = max;
+    this.buf = Buffer.allocUnsafe(chunk);
+    this.start = 0;
+    this.end = 0;
+  }
+
+  async _fill() {
+    if (this.start === this.end) {
+      this.start = 0;
+      this.end = 0;
+    } else if (this.end === this.buf.length) {
+      this.buf.copy(this.buf, 0, this.start, this.end);
+      this.end -= this.start;
+      this.start = 0;
+    }
+    const space = this.buf.length - this.end;
+    if (space <= 0) return false;
+    const data = await this.recv.read(space);
+    const n = data?.length ?? 0;
+    if (!n) return false;
+    this.buf.set(data, this.end);
+    this.end += n;
+    return true;
+  }
+
+  async _readInto(out, offset, length) {
+    let got = 0;
+    while (got < length) {
+      if (this.start === this.end && !(await this._fill())) throw new Error("stream ended mid-frame");
+      const n = Math.min(this.end - this.start, length - got);
+      this.buf.copy(out, offset + got, this.start, this.start + n);
+      this.start += n;
+      got += n;
+    }
+  }
+
+  /** Reads exactly `n` bytes, keeping any following bytes buffered for the next frame. */
+  async readBytes(n) {
+    const out = Buffer.allocUnsafe(n);
+    await this._readInto(out, 0, n);
+    return out;
+  }
+
+  /** Reads one frame, or null at a clean end of stream. Oversized frames throw before buffering. */
+  async readFrame() {
+    while (this.end - this.start < 4) {
+      if (!(await this._fill())) {
+        if (this.end === this.start) return null;
+        throw new Error("stream ended mid-frame");
+      }
+    }
+    const len = this.buf.readUInt32BE(this.start);
+    if (len > this.max) {
+      const e = new Error("message too big");
+      e.tooBig = true;
+      throw e;
+    }
+    this.start += 4;
+    const out = Buffer.allocUnsafe(len);
+    await this._readInto(out, 0, len);
+    if (this.start === this.end) {
+      this.start = 0;
+      this.end = 0;
+    }
+    return out;
+  }
+}
+
 /** Serialized writes to one send stream; `queued` counts bytes not yet accepted by it. */
 function streamWriter(stream) {
-  const w = { queued: 0, dead: false, chain: Promise.resolve() };
+  const w = { queued: 0, dead: false };
+  let pending = [];
+  let pendingBytes = 0;
+  let running = null;
+  const dropPending = () => {
+    if (!pendingBytes) return;
+    w.queued -= pendingBytes;
+    pending = [];
+    pendingBytes = 0;
+  };
+  const drain = async () => {
+    while (!w.dead && pending.length) {
+      const batch = pending.length === 1 ? pending[0] : Buffer.concat(pending, pendingBytes);
+      const bytes = pendingBytes;
+      pending = [];
+      pendingBytes = 0;
+      const ok = await stream.writeAll(Array.from(batch)).then(
+        () => true,
+        () => false,
+      );
+      if (!ok) w.dead = true;
+      w.queued -= bytes;
+    }
+    dropPending();
+    running = null;
+  };
   w.write = (buf) => {
+    if (w.dead) return;
     w.queued += buf.length;
-    w.chain = w.chain.then(async () => {
-      if (!w.dead)
-        await stream.writeAll(Array.from(buf)).catch(() => {
-          w.dead = true;
-        });
-      w.queued -= buf.length;
-    });
+    pending.push(buf);
+    pendingBytes += buf.length;
+    if (!running) running = drain();
   };
   w.reset = () => {
-    if (!w.dead) {
-      w.dead = true;
-      stream.reset(0n).catch(() => {});
-    }
+    if (w.dead) return;
+    w.dead = true;
+    dropPending();
+    stream.reset(0n).catch(() => {});
   };
   w.finish = () => {
-    w.chain = w.chain.then(() => (w.dead ? null : stream.finish().catch(() => {})));
+    if (w.dead) return;
+    const wait = running ?? Promise.resolve();
+    wait.then(() => {
+      if (!w.dead) stream.finish().catch(() => {});
+    });
   };
   return w;
 }
@@ -190,10 +292,10 @@ export class IrohClient extends EventEmitter {
           this.send(JSON.stringify({ type: "video_ack", g: p.g, f: p.f }));
         }
       }, 250);
+      const control = new FrameReader(bi.recv);
       for (;;) {
-        const len = Buffer.from(await bi.recv.readExact(4)).readUInt32BE(0);
-        if (len > MAX_MESSAGE) throw new Error("message too big");
-        const m = Buffer.from(await bi.recv.readExact(len));
+        const m = await control.readFrame();
+        if (!m) throw new Error("stream closed");
         // PC sound rides on control as [3, ...adts]; JSON always starts with "{".
         this.emit("message", m, m[0] === 3);
       }
@@ -207,16 +309,26 @@ export class IrohClient extends EventEmitter {
     let current = null;
     for (;;) {
       const st = await conn.acceptUni();
-      current?.stop(0n).catch(() => {});
-      current = st;
       (async () => {
-        const g = Buffer.from(await st.readExact(4)).readUInt32BE(0);
+        const reader = new FrameReader(st);
+        const g = (await reader.readBytes(4)).readUInt32BE(0);
+        // 0 is the long-lived audio stream; it never replaces the active GOP stream.
+        if (g === 0) {
+          for (;;) {
+            const m = await reader.readFrame();
+            if (!m) return;
+            this.emit("message", m, true);
+          }
+        }
+        current?.stop(0n).catch(() => {});
+        current = st;
         let f = 0;
         this._progress = { g, f };
         for (;;) {
-          const len = Buffer.from(await st.readExact(4)).readUInt32BE(0);
-          if (len > MAX_MESSAGE || current !== st) return;
-          this.emit("message", Buffer.from(await st.readExact(len)), true);
+          if (current !== st) return;
+          const m = await reader.readFrame();
+          if (!m || current !== st) return;
+          this.emit("message", m, true);
           this._progress = { g, f: ++f };
         }
       })().catch(() => {});
@@ -254,6 +366,8 @@ export class IrohSocket extends EventEmitter {
     super();
     this.conn = conn;
     this.readyState = 1;
+    this._authed = false;
+    this._caps = new Set();
     keepalive(this);
     this._ctl = streamWriter(bi.send);
     // Replies and terminal output must not queue behind video; GOP streams count up from 1.
@@ -264,14 +378,34 @@ export class IrohSocket extends EventEmitter {
     this._gops = []; // { id, times: send time of each packet } for GOPs the viewer may still be reading
     this._ack = null;
     this._opening = Promise.resolve();
+    this._audioWriter = null;
+    this._audioOpening = false;
+    this._audioDead = false;
+    this._audioQueue = [];
+    this._audioQueued = 0;
     this._readLoop(bi.recv)
       .catch(() => {})
       .finally(() => this._closed(1006));
     this._acceptUploads().catch(() => {});
+    if (typeof this.conn.readDatagram === "function") this._datagramLoop().catch(() => {});
     conn.closed().then(
       () => this._closed(1006),
       () => this._closed(1006),
     );
+  }
+
+  /** Unreliable input messages from the phone, after the handshake has authenticated the connection. */
+  async _datagramLoop() {
+    for (;;) {
+      let d;
+      try {
+        d = await this.conn.readDatagram();
+      } catch {
+        return;
+      }
+      if (!this._authed || !this._caps?.has("input_datagram") || !d?.length) continue;
+      this.emit("message", Buffer.from(d));
+    }
   }
 
   /** The viewer read `f` packets of GOP `g`. */
@@ -299,13 +433,20 @@ export class IrohSocket extends EventEmitter {
   }
 
   async _readLoop(recv) {
+    const reader = new FrameReader(recv);
     for (;;) {
-      const len = Buffer.from(await recv.readExact(4)).readUInt32BE(0);
-      if (len > MAX_MESSAGE) {
-        this.close(1009, "message too big");
-        return;
+      let m;
+      try {
+        m = await reader.readFrame();
+      } catch (e) {
+        if (e?.tooBig) {
+          this.close(1009, "message too big");
+          return;
+        }
+        throw e;
       }
-      this.emit("message", Buffer.from(await recv.readExact(len)));
+      if (!m) return;
+      this.emit("message", m);
     }
   }
 
@@ -314,11 +455,12 @@ export class IrohSocket extends EventEmitter {
     for (;;) {
       const st = await this.conn.acceptUni();
       (async () => {
-        await st.readExact(4); // GOP number; the phone finishes one GOP before opening the next
+        const reader = new FrameReader(st);
+        await reader.readBytes(4); // GOP number; the phone finishes one GOP before opening the next
         for (;;) {
-          const len = Buffer.from(await st.readExact(4)).readUInt32BE(0);
-          if (len > MAX_MESSAGE) return;
-          this.emit("message", Buffer.from(await st.readExact(len)), true);
+          const m = await reader.readFrame();
+          if (!m) return;
+          this.emit("message", m, true);
         }
       })().catch(() => {});
     }
@@ -384,13 +526,59 @@ export class IrohSocket extends EventEmitter {
     return true;
   }
 
-  /** PC sound as a [3, ...adts] control message: never dropped with a video GOP, and dropped only if far behind. */
+  /** PC sound as [3, ...adts]: on its own uni stream when negotiated, else on control. */
   sendAudio(adts) {
-    if (this.readyState !== 1 || this._ctl.dead || this._ctl.queued > 1_000_000) return;
+    if (this.readyState !== 1) return;
     const pkt = Buffer.allocUnsafe(1 + adts.length);
     pkt[0] = 3;
     adts.copy(pkt, 1);
-    this._ctl.write(frame(pkt));
+    if (!this._caps?.has("audio_stream")) {
+      if (this._ctl.dead || this._ctl.queued > 1_000_000) return;
+      this._ctl.write(frame(pkt));
+      return;
+    }
+    if (this._audioDead || this._audioWriter?.dead) return;
+    if ((this._audioWriter?.queued ?? 0) + this._audioQueued > 1_000_000) return;
+    this._audioQueued += pkt.length;
+    this._audioQueue.push(pkt);
+    this._openAudio();
+  }
+
+  /** Opens the audio uni stream once, tagged with u32 0; frames queued before it opened follow it in order. */
+  _openAudio() {
+    if (this._audioOpening || this._audioWriter || this._audioDead) return;
+    this._audioOpening = true;
+    this.conn
+      .openUni()
+      .then(async (st) => {
+        if (this.readyState !== 1) {
+          this._audioDead = true;
+          this._audioQueue = [];
+          this._audioQueued = 0;
+          st.reset(0n).catch(() => {});
+          return;
+        }
+        await st.setPriority(AUDIO_PRIO).catch(() => {});
+        const w = streamWriter(st);
+        this._audioWriter = w;
+        const tag = Buffer.alloc(4);
+        tag.writeUInt32BE(0, 0);
+        w.write(tag);
+        const queued = this._audioQueue;
+        this._audioQueue = [];
+        for (const pkt of queued) {
+          w.write(frame(pkt));
+          this._audioQueued -= pkt.length;
+        }
+      })
+      .catch(() => {
+        this._audioDead = true;
+        this._audioQueue = [];
+        this._audioQueued = 0;
+      })
+      .finally(() => {
+        this._audioOpening = false;
+      });
   }
 
   close(code = 1000, reason = "") {
@@ -406,6 +594,10 @@ export class IrohSocket extends EventEmitter {
     this.readyState = 3;
     clearInterval(this._pingTimer);
     this._gop?.reset();
+    this._audioDead = true;
+    this._audioQueue = [];
+    this._audioQueued = 0;
+    this._audioWriter?.reset();
     this.emit("close", code);
   }
 }

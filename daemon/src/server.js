@@ -46,7 +46,7 @@ import displayHandlers from "./handlers/display.js";
 import computersHandlers from "./handlers/computers.js";
 import kvmHandlers from "./handlers/kvm.js";
 import { withSources } from "./handlers/sources.js";
-import { startIroh } from "./iroh_link.js";
+import { startIroh, CAPS } from "./iroh_link.js";
 import { configDir, configPath } from "./config.js";
 import { createTransport, guardRequest, isLoopback, tlsEnabled } from "./http/transport.js";
 import { createStatic, withPcMetas } from "./http/static.js";
@@ -564,6 +564,10 @@ export function start(config, { onTokenRotated } = {}) {
               }
               const hi = welcome(auth, msg, clientIp, transport);
               if (ws._irohId) devices.claimEndpoint(auth.id, ws._irohId);
+              const peerCaps = new Set(
+                Array.isArray(msg.caps) ? msg.caps.filter((c) => typeof c === "string") : [],
+              );
+              ws._caps = new Set(CAPS.filter((c) => peerCaps.has(c)));
               ws._authed = true;
               clearTimeout(timer);
               ws._clientId = auth.id;
@@ -649,6 +653,7 @@ export function start(config, { onTokenRotated } = {}) {
       wake,
       iroh,
       os: process.platform,
+      caps: CAPS,
     };
   }
 

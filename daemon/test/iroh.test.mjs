@@ -82,6 +82,12 @@ async function main() {
     "welcome tells the phone the current iroh ticket",
     typeof phone.reply.iroh === "string" && phone.reply.iroh.length > 20,
   );
+  check(
+    "welcome lists the daemon's capabilities",
+    Array.isArray(phone.reply.caps) &&
+      phone.reply.caps.includes("audio_stream") &&
+      phone.reply.caps.includes("input_datagram"),
+  );
   await phone.bi.send.writeAll([...frame(Buffer.from(JSON.stringify({ type: "device_list" })))]);
   let list;
   do list = JSON.parse((await readMsg(phone.bi.recv)).toString());
@@ -111,10 +117,25 @@ async function main() {
   await bi.send.writeAll([...frame(Buffer.from("{}"))]);
   const sock = await accepted;
   const pkt = (n) => Buffer.from([n, n, n]);
+  const gopId = async (s) => Buffer.from(await s.readExact(4)).readUInt32BE(0);
+  // Without the negotiated capability audio stays on control, as it does for an old phone.
+  sock.sendAudio(Buffer.from([7, 8, 9]));
+  const legacyAudio = await readMsg(bi.recv);
+  check("audio without the capability rides control", legacyAudio.equals(Buffer.from([3, 7, 8, 9])));
+  sock._caps.add("audio_stream");
+  sock.sendAudio(Buffer.from([1, 2]));
+  sock.sendAudio(Buffer.from([4, 5]));
+  const audioSt = await conn.acceptUni();
+  const audioTag = await gopId(audioSt);
+  const a1 = await readMsg(audioSt);
+  const a2 = await readMsg(audioSt);
+  check(
+    "negotiated audio opens one uni stream tagged 0",
+    audioTag === 0 && a1.equals(Buffer.from([3, 1, 2])) && a2.equals(Buffer.from([3, 4, 5])),
+  );
   sock.sendVideo(0, pkt(9));
   sock.sendVideo(1, pkt(1));
   sock.sendVideo(2, pkt(2));
-  const gopId = async (s) => Buffer.from(await s.readExact(4)).readUInt32BE(0);
   const s1 = await conn.acceptUni();
   const id1 = await gopId(s1);
   const first = [await readMsg(s1), await readMsg(s1), await readMsg(s1)].map((b) => b[0]);
@@ -139,6 +160,27 @@ async function main() {
   check(
     "an ack showing the viewer 1.6 s behind reports congestion",
     sock.lagMs() > 1500 && sock.sendVideo(1, pkt(7)) === false,
+  );
+  const datagrams = [];
+  sock.on("message", (m) => {
+    try {
+      datagrams.push(JSON.parse(m.toString()));
+    } catch {}
+  });
+  const datagram = (fx) => [...Buffer.from(JSON.stringify({ type: "desktop_mouse", fx, fy: 0.2 }))];
+  conn.sendDatagram(datagram(0.1));
+  await new Promise((r) => setTimeout(r, 100));
+  check("datagrams before authentication are ignored", datagrams.length === 0);
+  sock._authed = true;
+  conn.sendDatagram(datagram(0.15));
+  await new Promise((r) => setTimeout(r, 100));
+  check("datagrams without the negotiated capability are ignored", datagrams.length === 0);
+  sock._caps.add("input_datagram");
+  conn.sendDatagram(datagram(0.3));
+  for (let i = 0; i < 20 && !datagrams.length; i++) await new Promise((r) => setTimeout(r, 50));
+  check(
+    "authenticated datagram reaches the message path",
+    datagrams.at(-1)?.type === "desktop_mouse" && datagrams.at(-1)?.fx === 0.3,
   );
   sock.close();
 

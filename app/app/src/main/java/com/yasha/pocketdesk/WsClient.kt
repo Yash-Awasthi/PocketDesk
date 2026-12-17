@@ -300,6 +300,12 @@ class WsClient(
     /** The network on which the LAN url last failed: iroh goes first there until the phone moves. */
     private var lanFailedOn: String? = null
     private var retryJob: kotlinx.coroutines.Job? = null
+    private var networkFallback: kotlinx.coroutines.Job? = null
+    @Volatile private var irohNetworkMoved = false
+    /** Capabilities the PC listed in its welcome; features turn on only when both sides list them. */
+    @Volatile private var serverCaps: Set<String> = emptySet()
+    @Volatile private var lastLinkActivity = System.currentTimeMillis()
+    private val NETWORK_FALLBACK_MS = 5_000L
 
     /** Keepalive over iroh (the ws path has OkHttp's own pingInterval). */
     private val KEEPALIVE_INTERVAL_MS = 20_000L
@@ -352,12 +358,44 @@ class WsClient(
         open(first)
     }
 
-    /** The phone changed networks: every live or pending link is redialled on the new one. */
+    /**
+     * The phone changed networks. A live iroh link is left to move its own QUIC path; only if it goes
+     * quiet for a few seconds do we shut the endpoints down and redial. Other transports redial at once.
+     */
     fun onNetworkChanged(net: NetInfo) {
         if (net == network) return
         network = net
+        val iroh = irohLink.get()
+        if (userClosed || lanUrl == null || status == Status.Disconnected || status == Status.AwaitingTrust) {
+            IrohLink.Node.networkChanged()
+            irohNetworkMoved = false
+            return
+        }
+        if (iroh != null && activeUrl?.startsWith("iroh://") == true) {
+            irohNetworkMoved = true
+            val changedAt = System.currentTimeMillis()
+            send(Proto.desktopPing(changedAt))
+            networkFallback?.cancel()
+            networkFallback = reconnectScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                kotlinx.coroutines.delay(NETWORK_FALLBACK_MS)
+                if (userClosed || irohLink.get() !== iroh) return@launch
+                if (lastLinkActivity >= changedAt) return@launch
+                IrohLink.Node.networkChanged()
+                irohNetworkMoved = false
+                if (irohLink.compareAndSet(iroh, null)) {
+                    retryJob?.cancel()
+                    socket.getAndSet(null)?.cancel()
+                    iroh.close()
+                    keepalive?.cancel(); keepalive = null
+                    pauseTransfers()
+                    policy.reset()
+                    reconnectNow()
+                }
+            }
+            return
+        }
         IrohLink.Node.networkChanged()
-        if (userClosed || lanUrl == null || status == Status.Disconnected || status == Status.AwaitingTrust) return
+        irohNetworkMoved = false
         retryJob?.cancel()
         socket.getAndSet(null)?.cancel()
         irohLink.getAndSet(null)?.close()
@@ -370,6 +408,7 @@ class WsClient(
     /** Opens the transport for [url] with the current token and pin; retries reuse it without resetting backoff. */
     private fun open(url: String) {
         collectingTm = null
+        serverCaps = emptySet()
         if (url.startsWith("iroh://")) {
             lateinit var link: IrohLink
             link = IrohLink(url.removePrefix("iroh://"),
@@ -462,6 +501,8 @@ class WsClient(
 
     fun close() {
         keepalive?.cancel(); keepalive = null
+        networkFallback?.cancel(); networkFallback = null
+        if (irohNetworkMoved) { irohNetworkMoved = false; IrohLink.Node.networkChanged() }
         userClosed = true
         linkGen++
         retryJob?.cancel()
@@ -570,6 +611,7 @@ class WsClient(
     }
 
     private fun onVideoPacket(pkt: ByteArray) {
+        lastLinkActivity = System.currentTimeMillis()
         videoBytes += pkt.size
         if (pkt.isNotEmpty() && pkt[0].toInt() == 3) { audioSink?.invoke(pkt.copyOfRange(1, pkt.size)); return }
         if (pkt.isNotEmpty() && pkt[0].toInt() != 0) videoFrames++
@@ -685,6 +727,12 @@ class WsClient(
         private set
     /** Desktop input; a view-only session sends none. */
     private fun control(line: String): Boolean = !desktopViewOnly && !desktopInputPaused && send(line)
+    /** Pointer moves may ride QUIC datagrams when both sides negotiated them; otherwise control. */
+    private fun sendPointer(line: String): Boolean {
+        if ("input_datagram" in serverCaps) irohLink.get()?.let { if (it.sendDatagram(line.toByteArray(Charsets.UTF_8))) return true }
+        return send(line)
+    }
+    private fun pointer(line: String): Boolean = !desktopViewOnly && !desktopInputPaused && sendPointer(line)
     /** Set on the phone only (fullscreen's mouse switch): taps and keys stop reaching the PC, the picture keeps going. */
     var desktopInputPaused by mutableStateOf(false)
     /** saver / balanced / quality; sent with every start so a daemon restart keeps it. */
@@ -754,7 +802,8 @@ class WsClient(
         }
     /** x/y are frame pixels; click is left|right|middle|double. */
     fun desktopClick(x: Int, y: Int, click: String) = control(Proto.desktopMouse(x, y, click, null, frac = frac(x, y)))
-    fun desktopMove(x: Int, y: Int) = control(Proto.desktopMouse(x, y, null, null, frac = frac(x, y)))
+    fun desktopMove(x: Int, y: Int) = pointer(Proto.desktopMouse(x, y, null, null, frac = frac(x, y)))
+    fun remoteMove(dx: Float, dy: Float) = sendPointer(Proto.remoteMove(dx, dy))
     /** Holds (down) or releases (up) the left button at x/y, for dragging. */
     fun desktopPress(x: Int, y: Int, down: Boolean) = control(Proto.desktopMouse(x, y, null, null, if (down) "down" else "up", frac = frac(x, y)))
     fun desktopScroll(down: Boolean) = control(Proto.desktopMouse(null, null, null, if (down) -120 else 120))
@@ -1017,6 +1066,7 @@ class WsClient(
      */
     @androidx.annotation.VisibleForTesting
     internal fun handle(text: String, live: () -> Boolean = { true }) {
+        lastLinkActivity = System.currentTimeMillis()
         val m = runCatching {
             Json.parseToJsonElement(text) as? JsonObject
         }.getOrNull() ?: return
@@ -1043,6 +1093,8 @@ class WsClient(
     private fun applyMessage(m: JsonObject) {
         when (val type = str(m, "type")) {
             "welcome" -> {
+                val advertised = (m["caps"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet() ?: emptySet()
+                serverCaps = advertised.intersect(Proto.CAPS.toSet())
                 str(m, "deviceToken")?.let { t ->
                     lastToken = t
                     hello = Proto.hello(t, password = connPassword)
@@ -1542,6 +1594,7 @@ class WsClient(
     }
 
     private fun scheduleReconnectOnMain() {
+        if (irohNetworkMoved) { irohNetworkMoved = false; IrohLink.Node.networkChanged() }
         // A LAN url that failed here is skipped on this network from now on.
         if (activeUrl != null && activeUrl == usbUrl()) usbUp = false
         else if (activeUrl != null && activeUrl == lanUrl) lanFailedOn = network.id ?: ""
