@@ -16,7 +16,7 @@ step()  { echo -e "\n${CYAN}${BOLD}▸ $*${NC}"; }
 
 # ── Config ───────────────────────────────────────────────────────────────────
 REPO_URL="https://github.com/Yash-Awasthi/PocketDesk.git"
-RH_HOME="${RH_HOME:-$HOME/.pocketdesk}"
+RH_HOME="${RH_HOME:-${POCKETDESK_DIR:-$HOME/.pocketdesk}}"
 DEV_MODE=false
 
 while [ $# -gt 0 ]; do

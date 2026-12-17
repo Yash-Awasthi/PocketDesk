@@ -1062,7 +1062,7 @@ export function start(config, { onTokenRotated } = {}) {
     lastPacketAt = Date.now();
     const msg = Buffer.concat([Buffer.from([kind]), data]);
     for (const w of videoWatchers) {
-      if (w.readyState !== 1) continue;
+      if (w.readyState !== 1 || stale(w)) continue;
       // iroh viewers get a QUIC stream per GOP and drop a stale GOP themselves;
       // a dropped GOP means the link is below the bitrate, so the stream steps down.
       if (w.sendVideo) {
@@ -1133,7 +1133,7 @@ export function start(config, { onTokenRotated } = {}) {
   const onAudio = (adts) => {
     const msg = Buffer.concat([Buffer.from([3]), adts]);
     for (const w of new Set([...videoWatchers, ...audioListeners])) {
-      if (w.readyState !== 1 || !(w._audio || audioListeners.has(w))) continue;
+      if (w.readyState !== 1 || stale(w) || !(w._audio || audioListeners.has(w))) continue;
       if (w.sendAudio) w.sendAudio(adts);
       else if (w.bufferedAmount < 1_000_000) w.send(msg);
     }

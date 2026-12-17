@@ -95,7 +95,8 @@ fn set_values(subkey: &str, values: &[(Option<&str>, &str)]) -> Result<(), Strin
 
 // COM registration of the media source, and the Frame Server source entry that names it.
 fn icacls(dir: &Path, args: &[&str]) -> Result<(), String> {
-    let out = Command::new("icacls")
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let out = Command::new(PathBuf::from(system).join(r"System32\icacls.exe"))
         .arg(dir)
         .args(args)
         .output()
@@ -135,6 +136,10 @@ fn register() -> Result<(), String> {
             "/Q",
         ],
     )?;
+    // Anything already inside, such as a file planted with its own ACL, goes back to the inherited one.
+    if std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        icacls(&dir.join("*"), &["/reset", "/T", "/C", "/Q"])?;
+    }
     // A camera in use keeps the old copy locked; the new one then goes beside it.
     let dll = [dir.join("pocketdesk_vcam.dll"), dir.join(format!("pocketdesk_vcam-{}.dll", std::process::id()))]
         .into_iter()

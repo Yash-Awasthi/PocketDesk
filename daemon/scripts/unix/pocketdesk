@@ -18,14 +18,14 @@ _DEFAULT_HOME="$HOME/.pocketdesk"
 if [ -n "$_INSTALL_HOME" ] && { [ -f "$_INSTALL_HOME/config.json" ] || [ -f "$_INSTALL_HOME/app/daemon/src/index.js" ] || [ -f "$_INSTALL_HOME/daemon/src/index.js" ]; }; then
   _DEFAULT_HOME="$_INSTALL_HOME"
 fi
-RH_HOME="${RH_HOME:-$_DEFAULT_HOME}"
+RH_HOME="${RH_HOME:-${POCKETDESK_HOME:-$_DEFAULT_HOME}}"
 export RH_HOME
 CONFIG="$RH_HOME/config.json"
 LOG="$RH_HOME/daemon.log"
 PIDFILE="$RH_HOME/daemon.pid"
 
 # The install puts the program in app/ (older installs: the home dir itself); a checkout runs from its own tree.
-DAEMON_DIR="$RH_HOME/app/daemon"
+DAEMON_DIR="${POCKETDESK_DAEMON_DIR:-$RH_HOME/app/daemon}"
 [ -f "$DAEMON_DIR/src/index.js" ] || DAEMON_DIR="$RH_HOME/daemon"
 [ -f "$DAEMON_DIR/src/index.js" ] || DAEMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 

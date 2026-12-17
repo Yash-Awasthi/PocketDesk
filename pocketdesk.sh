@@ -4,7 +4,7 @@
 #   bash pocketdesk.sh [--uninstall] [--purge]
 # Just dispatches to install.sh / uninstall.sh — see those for what each does.
 set -euo pipefail
-RH_HOME="${RH_HOME:-$HOME/.pocketdesk}"
+RH_HOME="${RH_HOME:-${POCKETDESK_DIR:-$HOME/.pocketdesk}}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 RAW="https://raw.githubusercontent.com/Yash-Awasthi/PocketDesk/master"
 UNINSTALL=false

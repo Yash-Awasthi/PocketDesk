@@ -251,10 +251,15 @@ const unixSwitch = fs.readFileSync(path.join(REPO, "pocketdesk.sh"), "utf8");
 const linuxService = fs.readFileSync(path.join(scripts, "linux", "pocketdesk.service"), "utf8");
 const macPlist = fs.readFileSync(path.join(scripts, "mac", "com.pocketdesk.daemon.plist"), "utf8");
 check(
-  "Unix scripts use RH_HOME as the one home variable",
+  "Unix scripts use RH_HOME as the one home variable and only fall back to the old names",
   [sh, unixCli, unixUninstall, unixSwitch].every(
-    (s) => s.includes("RH_HOME") && !/POCKETDESK_(DIR|HOME|DAEMON_DIR)/.test(s),
-  ),
+    (s) => s.includes("RH_HOME") && !/(^|\n)\s*(POCKETDESK_(DIR|HOME|DAEMON_DIR))=/.test(s),
+  ) &&
+    sh.includes("${POCKETDESK_DIR:-") &&
+    unixUninstall.includes("${POCKETDESK_DIR:-") &&
+    unixSwitch.includes("${POCKETDESK_DIR:-") &&
+    unixCli.includes("${POCKETDESK_HOME:-") &&
+    unixCli.includes("${POCKETDESK_DAEMON_DIR:-"),
 );
 check(
   "install.sh rejects --dir without a value with a clear error",

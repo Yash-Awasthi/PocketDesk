@@ -2,7 +2,7 @@
 # Removes the PocketDesk daemon, its autostart, and the control CLI on macOS/Linux.
 #   bash uninstall.sh [--purge]   (--purge also deletes the paired token and config)
 set -euo pipefail
-RH_HOME="${RH_HOME:-$HOME/.pocketdesk}"
+RH_HOME="${RH_HOME:-${POCKETDESK_DIR:-$HOME/.pocketdesk}}"
 PURGE=false
 while [ $# -gt 0 ]; do
   case "$1" in
