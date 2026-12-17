@@ -88,7 +88,7 @@ class PcFilesProvider : DocumentsProvider() {
     }
 
     override fun createDocument(parentId: String, mimeType: String, displayName: String): String {
-        val path = child(if (parentId == HOME) list(HOME).path else parentId, displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+        val path = child(if (parentId == HOME) list(HOME).path else parentId, sanitizeDisplayName(displayName))
         if (mimeType == Document.MIME_TYPE_DIR) op("mkdir", path) else {
             val done = java.util.concurrent.CountDownLatch(1)
             var err: String? = null
@@ -104,7 +104,7 @@ class PcFilesProvider : DocumentsProvider() {
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val (parent, _) = split(documentId)
-        val to = child(parent, displayName)
+        val to = child(parent, sanitizeDisplayName(displayName))
         op("rename", documentId, to)
         notifyChanged(parent)
         return to

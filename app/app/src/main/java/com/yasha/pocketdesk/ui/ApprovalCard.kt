@@ -53,6 +53,7 @@ fun ApprovalCard(ws: WsClient, modifier: Modifier = Modifier) {
 fun ProposalCard(ws: WsClient, p: Proposal, more: Int = 0, modifier: Modifier = Modifier) {
     var expanded by remember(p.id) { mutableStateOf(false) }
     var heard by remember(p.id) { mutableStateOf<String?>(null) }
+    var voiceFor by remember { mutableStateOf<String?>(null) }
     val decide = { d: Decision ->
         when (d) {
             Decision.Allow -> ws.approve(p.id)
@@ -63,7 +64,19 @@ fun ProposalCard(ws: WsClient, p: Proposal, more: Int = 0, modifier: Modifier = 
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
         val d = said.firstNotNullOfOrNull(::voiceDecision)
-        if (d != null) decide(d) else heard = said.firstOrNull()?.let { "Heard \"$it\": say allow, deny or allow all" } ?: "Nothing heard"
+        val target = ws.proposals.firstOrNull { it.id == voiceFor }
+        voiceFor = null
+        if (target == null) {
+            heard = "That approval is no longer waiting"
+        } else if (d != null) {
+            when (d) {
+                Decision.Allow -> ws.approve(target.id)
+                Decision.All -> if (target.agentSession.isNotEmpty()) ws.approve(target.id, all = true) else ws.approve(target.id)
+                Decision.Deny -> ws.reject(target.id)
+            }
+        } else {
+            heard = said.firstOrNull()?.let { "Heard \"$it\": say allow, deny or allow all" } ?: "Nothing heard"
+        }
     }
     val chat = ws.chats.firstOrNull { it.id == p.owner }
     Card(
@@ -89,6 +102,7 @@ fun ProposalCard(ws: WsClient, p: Proposal, more: Int = 0, modifier: Modifier = 
                 OutlinedButton(onClick = { ws.reject(p.id) }) { Text("Deny") }
                 OutlinedButton(onClick = {
                     heard = null
+                    voiceFor = p.id
                     runCatching {
                         listen.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)

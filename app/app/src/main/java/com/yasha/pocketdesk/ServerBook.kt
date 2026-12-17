@@ -31,9 +31,12 @@ class ServerBook(context: Context) {
 
     /** Serialized read-modify-write so a welcome update and a UI edit cannot overwrite each other. */
     fun update(change: (List<ServerEntry>) -> List<ServerEntry>): List<ServerEntry> = synchronized(lock) {
-        val next = change(decode(Vault.get(prefs, "servers")))
-        Vault.put(prefs, "servers", encode(next))
-        next
+        val hasStored = prefs.contains("servers") || prefs.contains("servers.sealed")
+        val raw = Vault.get(prefs, "servers")
+        val decodable = raw != null && runCatching { Json.parseToJsonElement(raw) is JsonArray }.getOrDefault(false)
+        if (hasStored && (raw == null || !decodable)) return@synchronized decode(raw)
+        val next = change(decode(raw))
+        if (Vault.put(prefs, "servers", encode(next))) next else decode(raw)
     }
 
     companion object {

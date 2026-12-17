@@ -298,7 +298,7 @@ fun ConnectScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    persist { list -> list.map { if (it.url == ws.activeUrl) it.copy(pinnedFingerprint = fp) else it } }
+                    persist { list -> list.map { if (it.url == ws.activeUrl || it.url == ws.serverUrl) it.copy(pinnedFingerprint = fp) else it } }
                     ws.resolveTrust(true)
                     trustFp = null
                 }) { Text("Trust and connect") }

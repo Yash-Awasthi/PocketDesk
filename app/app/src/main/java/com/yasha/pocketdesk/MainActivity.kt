@@ -188,6 +188,12 @@ class MainActivity : ComponentActivity() {
         // Declared before the lock gate so a re-lock keeps navigation.
         val backStack = rememberNavBackStack(NavConfig, Screen.Connect)
         val screen = backStack.lastOrNull() ?: Screen.Connect
+        LaunchedEffect(client.status) {
+            if (client.status == Status.Disconnected && !Peer.open) {
+                backStack.clear()
+                backStack.add(Screen.Connect)
+            }
+        }
         // Sessions and Chats are roots, so back from them leaves the app; other tabs return to Sessions.
         fun showTab(tab: Screen) {
             backStack.clear()
@@ -303,7 +309,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (Peer.open) {
                     com.yasha.pocketdesk.ui.PeerScreen(onClose = { Peer.open = false })
-                } else if (client.status == Status.Disconnected) {
+                } else if (client.status == Status.Disconnected || screen == Screen.Connect) {
                     ConnectScreen(client, onConnected = { showTab(Screen.Sessions) }, onQuickAction = { action, _ -> showTab(quickActionDestination(action)) })
                 } else NavDisplay(
                     backStack = backStack,

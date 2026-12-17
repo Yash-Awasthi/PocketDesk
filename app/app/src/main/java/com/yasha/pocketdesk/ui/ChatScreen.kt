@@ -61,6 +61,7 @@ import com.yasha.pocketdesk.WsClient
 @Composable
 fun ChatScreen(ws: WsClient, openTerminal: (String) -> Unit) {
     var openChatId by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = openChatId != null) { openChatId = null }
     // A started or resumed chat opens straight away, also when another screen started it; a
     // conversation resumed in a terminal opens that terminal.
     LaunchedEffect(ws.pendingChat) { ws.pendingChat?.let { ws.historyOpen = null; openChatId = it; ws.pendingChat = null } }

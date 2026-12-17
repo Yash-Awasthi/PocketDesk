@@ -55,7 +55,7 @@ object Peer {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + logFailures)
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private var joinGen = 0L
+    @Volatile private var joinGen = 0L
     @Volatile private var host: Host? = null
     @Volatile private var join: Channel? = null
     /** The viewer of this phone's screen, while one is connected. */
@@ -81,8 +81,12 @@ object Peer {
     /** Connects to the phone behind [text], a scanned pocketdesk://peer QR: Wi-Fi first, then iroh. */
     fun connect(text: String) {
         val o = parse(text) ?: run { ui { status = "Not a PocketDesk phone QR" }; return }
-        join?.close()
-        val gen = ++joinGen
+        val gen = synchronized(this@Peer) {
+            val old = join
+            join = null
+            old?.close()
+            ++joinGen
+        }
         ui { status = "Connecting to ${o.name}…" }
         scope.launch {
             var how = ""
@@ -107,9 +111,13 @@ object Peer {
     }
 
     fun disconnect() {
-        joinGen++
-        join?.close()
-        join = null
+        val old = synchronized(this@Peer) {
+            joinGen++
+            val j = join
+            join = null
+            j
+        }
+        old?.close()
         ui { remote = null; status = "" }
     }
 
@@ -296,8 +304,10 @@ object Peer {
         }
 
         private fun welcome(pipe: Pipe, how: String) {
-            // One viewer at a time; a new one replaces the last.
-            channel?.close()
+            // One viewer at a time; a new one replaces the last without stopping the active share.
+            val old = channel
+            channel = null
+            old?.close()
             var hello = false
             lateinit var ch: Channel
             ch = Channel(pipe, key, isHost = true, onText = { m ->
@@ -312,8 +322,8 @@ object Peer {
                             if (PhoneShare.sharing) PhoneShare.service?.announce() else PhoneShare.ask(app)
                         }
                     }
-                    "phone_input" -> if (hello) ControlService.instance?.input(m)
-                    "keyframe" -> if (hello) PhoneShare.service?.keyframe()
+                    "phone_input" -> if (hello) Peer.ui { ControlService.instance?.input(m) }
+                    "keyframe" -> if (hello) Peer.ui { PhoneShare.service?.keyframe() }
                 }
             }, onVideo = {}, onClose = {
                 if (channel === ch) {

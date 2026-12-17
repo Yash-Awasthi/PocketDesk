@@ -368,7 +368,10 @@ class WsClient(
         lastError = null
         lastToken = token
         lastFingerprint = pinnedFingerprint
-        hello = Proto.hello(token, password = connPassword)
+        connPassword = null
+        passwordNeeded = false
+        totpNeeded = false
+        hello = Proto.hello(token)
         val first = route() ?: url
         activeUrl = first
         open(first)
@@ -471,7 +474,7 @@ class WsClient(
     fun resolveTrust(accepted: Boolean) {
         val fp = collectingTm?.seen
         collectingTm = null
-        val url = activeUrl
+        val url = lanUrl ?: activeUrl
         val token = lastToken
         // Reopen pinned rather than reuse the probe socket: the daemon drops a
         // socket that sent no hello within 10 s, and a retry must not re-prompt.
@@ -915,6 +918,15 @@ class WsClient(
 
     private val transfers = HashMap<String, Transfer>()
 
+    /** Finish any transfer already using [path] before a new one replaces it. */
+    private fun replaceTransfer(path: String) {
+        val old = transfers.remove(path) ?: return
+        when (old) {
+            is Transfer.Download -> old.onDone("replaced")
+            is Transfer.Upload -> old.finish("replaced")
+        }
+    }
+
     /** Stop-and-wait chunked download; sink receives decoded bytes sequentially. */
     fun downloadFile(
         remotePath: String,
@@ -927,6 +939,7 @@ class WsClient(
             mainHandler.post { downloadFile(remotePath, sink, onProgress, onDone) }
             return
         }
+        replaceTransfer(remotePath)
         val t = Transfer.Download(remotePath, sink, onProgress, onDone)
         transfers[remotePath] = t
         if (!readFileChunk(remotePath, 0)) {
@@ -960,6 +973,7 @@ class WsClient(
             onDone("could not open selected file")
             return
         }
+        replaceTransfer(remotePath)
         val up = Transfer.Upload(remotePath, stream, openSource, sizeHint, onProgress, onDone)
         transfers[remotePath] = up
         if (!up.sendNext(this)) transfers.remove(remotePath)
@@ -1339,6 +1353,9 @@ class WsClient(
             )
             "fchunk" -> onFChunk(m)
             "fwritten" -> onFWritten(m)
+            "protocol_mismatch" -> failure(
+                "This PC and app speak different PocketDesk protocol versions (PC ${num(m, "expected")}, app ${Proto.PROTOCOL_VERSION}); update the older side."
+            )
             "error" -> failure(str(m, "message") ?: "unknown error")
             "chatreplay" -> {
                 val id = str(m, "id") ?: return

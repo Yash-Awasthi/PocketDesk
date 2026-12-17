@@ -214,7 +214,7 @@ fun DesktopScreen(
 
     // Manual pointer calibration, kept per PC and per screen: the user pushes the PC pointer into the
     // top-left and then the bottom-right corner, tapping at each; see Calibration.
-    val calKey = "calibration:${ws.serverUrl}:${ws.desktopMonitor}"
+    val calKey = "calibration:${ws.serverUrl}:${ws.desktopSource}:${ws.desktopMonitor}"
     var calibrating by remember { mutableStateOf(false) }
     var calCorner by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var calNote by remember { mutableStateOf("") }

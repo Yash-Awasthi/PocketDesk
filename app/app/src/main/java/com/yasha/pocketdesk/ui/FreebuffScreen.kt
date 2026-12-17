@@ -47,6 +47,8 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
     var editConfig by remember { mutableStateOf<FbConfig?>(null) }
     var configContent by remember { mutableStateOf<String?>(null) }
     var configError by remember { mutableStateOf<String?>(null) }
+    var configLoading by remember { mutableStateOf(false) }
+    var configEdited by remember { mutableStateOf(false) }
 
     // fb_status carries the account too; FreebuffAccounts asks for the saved accounts itself.
     fun load() { ws.fbStatus(); ws.fbSkillList(); ws.fbConfigList() }
@@ -58,7 +60,11 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         ws.configResult.collect { (name, content) ->
-            if (editConfig?.name == name) configContent = content
+            if (editConfig?.name == name) {
+                if (!configEdited) configContent = content
+                configLoading = false
+                if (content.isEmpty()) configError = "Could not read this config from the PC"
+            }
         }
     }
 
@@ -108,7 +114,9 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
                 Column(Modifier.padding(12.dp)) {
                     Text(cfg.name, style = MaterialTheme.typography.titleSmall)
                     Text("${cfg.size} bytes", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { editConfig = cfg; configContent = null; configError = null; ws.fbConfigGet(cfg.name) }) { Text("View / Edit") }
+                    TextButton(onClick = {
+                        editConfig = cfg; configContent = null; configError = null; configEdited = false; configLoading = true; ws.fbConfigGet(cfg.name)
+                    }) { Text("View / Edit") }
                 }
             }
         }
@@ -149,8 +157,9 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
                 Column {
                     if (configError != null) Text(configError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
-                        value = configContent ?: "",
-                        onValueChange = { configContent = it },
+                        value = if (configLoading) "Loading…" else (configContent ?: ""),
+                        onValueChange = { configEdited = true; configContent = it },
+                        enabled = !configLoading,
                         label = { Text("JSON patch (deep-merged)") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 4,
@@ -158,7 +167,7 @@ fun FreebuffScreen(ws: WsClient, openDesktop: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !configLoading && configContent != null && configError == null, onClick = {
                     val patch = configContent.orEmpty().trim()
                     try {
                         kotlinx.serialization.json.Json.parseToJsonElement(patch)

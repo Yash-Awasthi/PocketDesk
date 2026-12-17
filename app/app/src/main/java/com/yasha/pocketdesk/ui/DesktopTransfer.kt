@@ -54,8 +54,9 @@ class DesktopTransfer {
 fun DesktopClipboardSync(ws: WsClient, transfer: DesktopTransfer) {
     val context = LocalContext.current
     val cm = remember { context.getSystemService(ClipboardManager::class.java) }
-    // The last clip exchanged either way, so neither side echoes it back.
-    var seenStamp by remember { mutableLongStateOf(-1L) }
+    // The last clip exchanged either way, so neither side echoes it back. Seed with what is already
+    // there so opening Desktop does not overwrite the PC clipboard with a stale phone clip.
+    var seenStamp by remember { mutableLongStateOf(cm.primaryClipDescription?.timestamp ?: -1L) }
     var seenText by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {

@@ -43,6 +43,7 @@ class H264Player(
     fun release() {
         running = false
         thread.interrupt()
+        runCatching { thread.join(500) }
     }
 
     private fun run() {
@@ -52,7 +53,7 @@ class H264Player(
                 if (!running) return
                 needConfig = false
                 lost()
-                if (++failures > MAX_FAILURES) return
+                failures = (failures + 1).coerceAtMost(MAX_FAILURES)
                 try { Thread.sleep(200L * failures) } catch (_: InterruptedException) { return }
                 continue
             }
@@ -83,7 +84,7 @@ class H264Player(
             if (mime == wantMime) {
                 needConfig = false
                 lost()
-                if (++failures > MAX_FAILURES) return
+                failures = (failures + 1).coerceAtMost(MAX_FAILURES)
                 try { Thread.sleep(200L * failures) } catch (_: InterruptedException) { return }
             }
         }

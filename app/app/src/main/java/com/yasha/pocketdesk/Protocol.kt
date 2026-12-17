@@ -213,10 +213,12 @@ object Proto {
         buildJsonObject(build).toString()
 
     val CAPS = listOf("audio_stream", "input_datagram")
+    const val PROTOCOL_VERSION = 4
 
     fun hello(token: String, totp: String? = null, password: String? = null) = obj {
         put("type", "hello"); put("token", token); totp?.let { put("totp", it) }
         password?.takeIf { it.isNotEmpty() }?.let { put("password", it) }
+        put("protocolVersion", PROTOCOL_VERSION)
         put("name", android.os.Build.MODEL); put("platform", "android")
         put("caps", JsonArray(CAPS.map { JsonPrimitive(it) }))
     }
@@ -689,6 +691,14 @@ object Proto {
     )
 
     fun exitCode(m: JsonObject): Int = (m["code"] as? JsonPrimitive)?.intOrNull ?: 0
+}
+
+/** Keeps an untrusted SAF display name to one safe child segment. */
+fun sanitizeDisplayName(name: String, fallback: String = "file"): String {
+    val cleaned = name.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), "_")
+        .trim()
+        .trimEnd('.', ' ')
+    return cleaned.takeIf { it.isNotEmpty() && it != "." && it != ".." } ?: fallback
 }
 
 /** Joins a remote child path using the separator the daemon's own listing uses (Windows or POSIX host). */

@@ -107,6 +107,7 @@ class ShareService : Service() {
             display?.surface = enc.surface
             old?.stop()
             PhoneShare.started(next.first, next.second)
+            enc.keyframe()
         }
     }
 

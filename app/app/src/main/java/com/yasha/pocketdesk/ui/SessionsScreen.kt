@@ -57,6 +57,7 @@ import com.yasha.pocketdesk.SessionSummary
 import com.yasha.pocketdesk.ToolInfo
 import com.yasha.pocketdesk.WsClient
 import com.yasha.pocketdesk.childPath
+import com.yasha.pocketdesk.sanitizeDisplayName
 
 @Composable
 fun SessionsScreen(
@@ -447,13 +448,13 @@ internal fun freeName(name: String, taken: Collection<String>): String {
 }
 
 internal fun queryDisplayName(ctx: Context, uri: Uri): String {
-    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+    val raw = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) {
             val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0) return c.getString(idx)
-        }
-    }
-    return uri.lastPathSegment ?: "upload.bin"
+            if (idx >= 0) c.getString(idx) else null
+        } else null
+    } ?: uri.lastPathSegment ?: "upload.bin"
+    return sanitizeDisplayName(raw, "upload.bin")
 }
 
 /** Opens a sink in the public Downloads collection and hands back a finish() that closes it. */

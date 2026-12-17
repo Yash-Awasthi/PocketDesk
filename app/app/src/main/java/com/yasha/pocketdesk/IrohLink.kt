@@ -51,7 +51,13 @@ class IrohLink(
                 val addr = EndpointTicket.fromString(ticket).endpointAddr()
                 // An unreachable PC or dead network never fails on its own; the timeout hands over to the reconnect.
                 val epLease = Node.acquire(addr.relayUrl())
-                lease = epLease
+                val accepted = synchronized(this@IrohLink) {
+                    if (closed.get()) false else { lease = epLease; true }
+                }
+                if (!accepted) {
+                    epLease.release()
+                    return@launch
+                }
                 val c = kotlinx.coroutines.withTimeout(CONNECT_TIMEOUT_MS) { epLease.endpoint.connect(addr, ALPN) }
                 conn = c
                 maxDatagram = -1L
@@ -181,9 +187,19 @@ class IrohLink(
         return uploads.trySend(pkt).isSuccess.also { if (it) uploadBacklog.addAndGet(pkt.size.toLong()) }
     }
 
+    private fun releaseLease() {
+        val l = synchronized(this) {
+            val x = lease
+            lease = null
+            x
+        }
+        l?.release()
+    }
+
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         runCatching { conn?.close(1000L, "bye".toByteArray()) }
+        releaseLease()
         outbox.close()
         uploads.close()
         scope.cancel()
@@ -248,8 +264,7 @@ class IrohLink(
     private fun finish(code: Int?, reason: String) {
         if (!closed.compareAndSet(false, true)) return
         runCatching { conn?.close(1006L, reason.take(80).toByteArray()) }
-        lease?.release()
-        lease = null
+        releaseLease()
         outbox.close()
         uploads.close()
         scope.cancel()
