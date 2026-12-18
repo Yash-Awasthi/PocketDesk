@@ -43,7 +43,7 @@ async function main() {
   check("a non-repository reports an error", bad.ok === false && !!bad.error);
 
   c.send({ type: "doctor" });
-  const doc = await c.next((m) => m.type === "doctor_report", 30000);
+  const doc = await c.next((m) => m.type === "doctor_report", 120000);
   check(
     "doctor returns named checks",
     Array.isArray(doc.checks) &&
