@@ -1,67 +1,102 @@
-# Clippy follow-up plan — implemented
+# PocketDesk next plan — cross-platform ambitions
 
-Status: **all follow-ups implemented and verified.**
+Status: planning only. Clippy follow-ups are implemented and verified (`541299f`); nothing below is
+started yet except the existing cross-platform foundations listed under "Already in place".
 
-Baseline: Clippy is bundled into PocketDesk and implemented in `1dcf102` (persisted enable/disable
-toggle, caret-aware typed capture, delayed Ctrl+C clipboard capture, installer/uninstaller lifecycle,
-web and Android toggle UI).
+## Direction
 
-## 1. Dual endpoint ownership (user daemon + SYSTEM console daemon) — Done
+PocketDesk stays local-first and self-hosted: no cloud, no accounts, direct LAN/iroh pairing.
+The goal is two-way connectivity between the devices we can actually support:
 
-Final behavior:
-- One shared Windows data folder, `%ProgramData%\PocketDesk\clippy`, is used by elevated,
-  console/SYSTEM and unelevated installs so every endpoint reads the same capture stream.
-- Owner is Administrators. ACL: Administrators and SYSTEM full control, the current user SID
-  Modify, no broad Users access. Reparse points in the parent folder and data folder are removed
-  before creation.
-- Legacy capture/history migrates from the old profile (`~/.pocketdesk/clippy`), console
-  (`ProgramData/PocketDesk/console/clippy`) and LocalAppData locations when the shared folder has
-  no captures yet.
-- `ensureTask` reuses an existing `Clippy` task when its `--dir` matches the shared folder and its
-  task exe path exists, even if that exe belongs to another installed PocketDesk copy; otherwise
-  it rewrites the task. Installers register the task against the shared folder.
+- phone to PC, PC to phone;
+- phone to Mac, Mac to phone;
+- phone to Linux, Linux to phone;
+- Android to Android (already exists);
+- iOS as a client to Windows/macOS/Linux/Android hosts.
 
-## 2. Forced daemon crash / kill leave-behind — Done
+"Two-way" must follow OS limits, not marketing promises. Define capability tiers up front:
 
-Final behavior:
-- Supervised launchers (`PocketDeskLauncher.cs`, `PocketDeskConsole.cs`) stop Clippy
-  (`schtasks /End /TN Clippy`, `taskkill /IM clippy.exe /F`) when the daemon child dies or changes
-  session, before exiting or relaunching.
-- The next daemon start reconciles the persisted toggle; graceful daemon shutdown still stops
-  Clippy in `Clippy.dispose()`.
+| Host | Tier | Notes |
+|---|---|---|
+| Windows | Full | Desktop/input/audio, console SYSTEM endpoint, Clippy, drivers (vcam/pad/virtual display), full elevation behavior |
+| macOS | Consent-based full user control | TCC permissions (Screen Recording, Accessibility, Input Monitoring, Microphone, Local Network) via a signed/notarized helper; no UAC/system-console/secure-desktop equivalent |
+| Linux | Full on X11; reduced on Wayland | Wayland needs portal/PipeWire capture and portal/polkit/uinput input; compositor-dependent |
+| Android | Client + host (existing) | Host uses MediaProjection + Accessibility with explicit user consent; phone-to-phone already exists |
+| iOS | Client only | Can view/control another host; cannot be a persistent host or let another device control other apps |
 
-## 3. Uninstall data policy — Done
+## Already in place
 
-Final behavior:
-- `uninstall.ps1` and `daemon/scripts/uninstall-service.ps1` always stop and remove the Clippy task
-  and unconditionally delete Clippy capture/history folders: shared `ProgramData\PocketDesk\clippy`,
-  user `.pocketdesk\clippy`, and the legacy console and LocalAppData locations.
-- Other user settings and the console token remain governed by `-RemoveData` / `-Purge`.
+- Android ↔ Android phone-to-phone (`Peer.kt`, `PhoneShare.kt`, `ShareService.kt`, `ControlService.kt`) over LAN/iroh with QR secret; no PC required.
+- Windows, macOS and Linux daemons; browser hub and "Computers" routing; Windows/macOS/Linux PC control; phone attach via ADB/app.
+- macOS Swift helper with ScreenCaptureKit/VideoToolbox capture, permission prompts, LaunchAgent.
+- Linux X11 capture/input and partial Wayland support; systemd user service.
+- Clippy bundled with PocketDesk on Windows (persisted toggle, shared task/data folder, auto-paste, uninstall purge).
 
-## 4. Docs and legacy protocol cleanup — Done
+## Phase 1 — Make macOS a proper host
 
-Final behavior:
-- `README.md` lists the current Clippy messages (`clippy_status`, `clippy_latest`, `clippy_start`,
-  `clippy_stop`, `clippy_paste`) and documents `clippy_install` and `clippy_setdir` as legacy
-  compatibility shims.
-- `daemon/protocol-untested.txt` intentionally keeps `clippy_install` and `clippy_setdir`: both
-  handlers remain in `remote.js`, and the protocol-contract test requires every untested handler to
-  stay listed, one bare type per line.
-- Stale audit links were fixed in `docs/audit/verification.md`.
+Priority: highest cross-platform gap. Windows elevation features are not portable; do not fake them.
 
-## 5. Ctrl+C paste behavior — Done
+Deliverables:
+- Ship the Mac helper as a stable signed/notarized bundle/app identity so TCC grants survive updates; do
+  not rely on loose ad-hoc `node`/scripts that lose permissions on rebuild.
+- Permission onboarding and recovery: Screen Recording, Accessibility, Input Monitoring, Microphone,
+  Local Network; status checks in Doctor; explain how to grant/revoke/relaunch.
+- LaunchAgent for the normal hidden daemon (already exists) plus an optional signed privileged helper /
+  LaunchDaemon only where truly privileged work is needed, always with user authorization.
+- Verify real workflows on Mac hardware: desktop view/input/clipboard/audio, Retina + multi-monitor,
+  terminal/files/chat/agents, phone hub/ADB/scrcpy, screenshots/recording, KVM, power/wake where allowed.
+- Explicitly document/omit Windows-only features on macOS: UAC/secure desktop/login-window control,
+  SYSTEM console endpoint, RedMode capture-exclusion forcing, vcam, Xbox/ViGEm pad, virtual monitor,
+  Windows notifications/registry policy. Optional driver/extension work only as separate signed
+  projects (CoreMediaIO Camera Extension, DriverKit, CGVirtualDisplay), not promised as parity.
+- Upgrade/install/uninstall must preserve or cleanly reset permissions and helpers.
 
-Final behavior:
-- Ctrl+C capture now auto-pastes. `clippy.onCopy` puts the captured body (`typed` when non-empty,
-  otherwise `text`) on the PC clipboard and, when the clipboard write succeeds and control is
-  allowed, sends Ctrl+V through `desktop.inputKey` to the active window.
-- `clippy.exe` ignores injected keys, so the automatic Ctrl+V cannot feed back into the capture
-  buffer. The `clippy_copy` broadcast and the dashboard/app Paste action remain.
+Acceptance: fresh Mac install prompts for each needed grant; deny→recover flows work; all supported
+features pass on real macOS; unsupported Windows-only actions are hidden or clearly marked, not failing
+silently.
 
-## Verification
+## Phase 2 — Make Linux a proper host
 
-- Daemon full suite: **219 pass, 0 fail**.
-- Clippy unit tests: **13/13**; installer unit tests: ALL PASS; Clippy watchdog static test: **11/11**.
-- Real Windows foreground-textbox test confirmed the shared data path and auto-paste on capture.
-- PowerShell parser checks pass; C# launcher/console compile checks pass; Android build/unit tests
-  passed earlier.
+- Finish X11 parity (capture/input/audio/clipboard, multi-monitor, hotkeys, phone control).
+- Wayland: XDG Desktop Portal + PipeWire screen capture with consent, portal/uinput/polkit-based input;
+  document per-compositor support (GNOME/KDE/wlroots) and what falls back.
+- Installer installs/checks helper dependencies (`ffmpeg`, portal, `xdotool`, `xrandr`, `ydotool`/
+  `uinput` rules) and reports missing pieces in Doctor.
+- Test on real X11 and Wayland machines; keep terminals/files/agents working even when capture is
+  unavailable.
+
+## Phase 3 — iOS client (client-only)
+
+- Swift client for iPhone/iPad: pair/discover, TLS pinning (and iroh if Swift binding/FFI is viable),
+  connect to Windows/macOS/Linux/Android hosts.
+- View and control desktop, files, chat, terminal, clipboard where iOS allows; reconnect/background
+  lifecycle; local network permission UX; App Store privacy/signing constraints.
+- Explicitly out of scope: iOS as a persistent host, controlling other iOS apps, background clipboard/
+  screen capture. Later optional: user-started ReplayKit broadcast extension to share this iPhone's
+  screen temporarily, not remote control of iOS.
+
+## Phase 4 — Android host and any-to-any hub hardening
+
+- Keep the existing Android phone-to-phone/Peer + MediaProjection/Accessibility host path.
+- Harden consent UX (screen-capture prompt, Accessibility control enable/disable), reconnect/session
+  recovery, audio/clipboard parity, and multi-device routing through the hub.
+- Verify the cross-OS matrix on real devices: Android↔Android, phone↔Windows, phone↔macOS,
+  phone↔Linux, browser↔each host, and phone↔iPhone (iOS as controlling client only).
+
+## Phase 5 — CI speedups (land first/alongside Phase 1)
+
+- Split the Windows daemon test job into 3 shards on separate `windows-latest` runners using Node 26
+  `--test-shard=1/3`, `2/3`, `3/3` (or explicit balanced file groups if needed).
+- Keep lint/typecheck/C#/C# Clippy compile + PowerShell parser checks in one shard or a small prep
+  job; each shard runs `npm ci` and its tests with `fetch-depth: 0` and unique artifact names.
+- Leave macOS/Linux daemon jobs single initially; shard later only if they become the bottleneck.
+- Keep real Mac/Linux permission and display checks as hardware verification, not hosted CI gates.
+
+## Explicitly dropped from the roadmap
+
+- WebRTC screen bridge: existing WebSocket + hardware H.264/HEVC/AV1 + iroh already cover LAN/remote
+  desktop and browser hub. Only revisit for a concrete browser-only/no-daemon media requirement.
+- Provider presets: not a connectivity or PocketDesk core concern; agent manifests/CLI auth handle it.
+- Native desktop app: browser hub already covers desktop on all platforms; use effort on hosts/iOS.
+- Full iOS remote control/host and Windows elevation/secure-desktop parity on macOS: blocked by OS
+  security models; do not promise them.

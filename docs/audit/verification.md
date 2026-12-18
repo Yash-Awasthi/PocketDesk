@@ -18,7 +18,6 @@ Base commit: `2adde14`; approved desktop repair commits: `f099a4e`, `f7eb923`, `
 - Daemon `npm run typecheck`: pass with existing allowlist.
 - Daemon targeted desktop/audio/input/codec tests: pass.
 - Daemon full suite: 205 pass, 0 fail.
-  - Raw log: `.crush/shell-output/output-819085109.log`
 - Android `:app:compileDebugKotlin` and `:app:testDebugUnitTest`: BUILD SUCCESSFUL.
 - Native pad `cargo check -p pocketdesk-pad`: pass.
 
@@ -31,7 +30,7 @@ The audit index and per-area working notes were removed after the pass; this fil
 - Second-round working notes were removed; the outcome is recorded below.
 - Repairs applied across daemon, Android, native vcam, and installer/launcher scripts; capture logic untouched; DM-30/52/53 and DC-18 still left out.
 - Daemon `npm run check` and `npm run typecheck`: pass.
-- Daemon full suite: **205 pass, 0 fail** — `.crush/shell-output/output-1340108545.log`.
+- Daemon full suite: **205 pass, 0 fail**.
 - Targeted daemon regression set (auth, phone, desktop audio/input, approvals, diagnostic, doctor, git, logging, scheduler, stop, bastion, features, absorb): pass.
 - Android `:app:compileDebugKotlin` and `:app:testDebugUnitTest`: BUILD SUCCESSFUL.
 - Native `cargo check -p pocketdesk-pad -p pocketdesk-vcam`: pass.
