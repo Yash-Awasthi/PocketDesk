@@ -128,6 +128,20 @@ check(
 
 // What an uninstall must take with it, and the one thing it must ask about first.
 const uninstall = fs.readFileSync(path.join(REPO, "uninstall.ps1"), "utf8");
+const serviceUninstall = fs.readFileSync(
+  path.join(REPO, "daemon", "scripts", "uninstall-service.ps1"),
+  "utf8",
+);
+const clippyDirs = [
+  'Join-Path $env:ProgramData "PocketDesk\\clippy"',
+  'Join-Path $env:USERPROFILE ".pocketdesk\\clippy"',
+  'Join-Path $env:ProgramData "PocketDesk\\console\\clippy"',
+  'Join-Path $env:LOCALAPPDATA "PocketDesk\\clippy"',
+];
+const beforeRemoveData = uninstall.slice(0, uninstall.indexOf("if ($removeData)"));
+const afterRemoveData = uninstall.slice(uninstall.indexOf("if ($removeData)"));
+const beforePurge = serviceUninstall.slice(0, serviceUninstall.indexOf("if ($Purge"));
+const afterPurge = serviceUninstall.slice(serviceUninstall.indexOf("if ($Purge"));
 check("uninstall removes the autostart task", /Unregister-ScheduledTask -TaskName \$task/.test(uninstall));
 check(
   "uninstall removes the Start Menu shortcut",
@@ -152,6 +166,12 @@ check(
       .includes('Join-Path $env:USERPROFILE ".pocketdesk"'),
 );
 check(
+  "uninstall always deletes Clippy captures and history, even when settings are kept",
+  beforeRemoveData.includes("foreach ($clippyData") &&
+    clippyDirs.every((d) => beforeRemoveData.includes(d)) &&
+    !afterRemoveData.includes("foreach ($clippyData"),
+);
+check(
   "the console install checks who holds port 8766",
   install.includes("(Get-Process -Id $listener.OwningProcess).Path -ne"),
 );
@@ -169,13 +189,12 @@ check(
     /Get-Process clippy/.test(uninstall),
 );
 check(
-  "the service uninstaller removes the Clippy task and purges its data on -Purge",
-  /schtasks \/Delete \/F \/TN "Clippy"/.test(
-    fs.readFileSync(path.join(REPO, "daemon", "scripts", "uninstall-service.ps1"), "utf8"),
-  ) &&
-    /Get-Process clippy/.test(
-      fs.readFileSync(path.join(REPO, "daemon", "scripts", "uninstall-service.ps1"), "utf8"),
-    ),
+  "the service uninstaller removes the Clippy task and always deletes its data",
+  /schtasks \/Delete \/F \/TN "Clippy"/.test(serviceUninstall) &&
+    /Get-Process clippy/.test(serviceUninstall) &&
+    beforePurge.includes("foreach ($clippyData") &&
+    clippyDirs.every((d) => beforePurge.includes(d)) &&
+    !afterPurge.includes("foreach ($clippyData"),
 );
 check(
   "the launcher keeps no main window",

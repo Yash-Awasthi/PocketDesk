@@ -24,18 +24,18 @@ Base commit: `2adde14`; approved desktop repair commits: `f099a4e`, `f7eb923`, `
 
 ## Audit docs
 
-All finding statuses and remaining approval-gated items are tracked in `docs/audit/README.md` and the per-area docs in this folder.
+The audit index and per-area working notes were removed after the pass; this file keeps the verification record. Current architecture, protocol and build notes are in `ARCHITECTURE.md`.
 
 ## Second-round repair pass
 
-- Second-round findings and statuses: `docs/audit/round2/README.md` and area notes.
+- Second-round working notes were removed; the outcome is recorded below.
 - Repairs applied across daemon, Android, native vcam, and installer/launcher scripts; capture logic untouched; DM-30/52/53 and DC-18 still left out.
 - Daemon `npm run check` and `npm run typecheck`: pass.
 - Daemon full suite: **205 pass, 0 fail** — `.crush/shell-output/output-1340108545.log`.
 - Targeted daemon regression set (auth, phone, desktop audio/input, approvals, diagnostic, doctor, git, logging, scheduler, stop, bastion, features, absorb): pass.
 - Android `:app:compileDebugKotlin` and `:app:testDebugUnitTest`: BUILD SUCCESSFUL.
 - Native `cargo check -p pocketdesk-pad -p pocketdesk-vcam`: pass.
-- Remaining deferred round-2 items: R2-DC-12, R2-AK-10/11, R2-AU-04/10, R2-CC-07/08 (see `round2/README.md`).
+- Remaining deferred round-2 items: R2-DC-12, R2-AK-10/11, R2-AU-04/10, R2-CC-07/08. R2-DC-12 and R2-CC-07 were fixed in the next pass; the rest are listed under "Not yet verified on hardware".
 
 ## Remaining plan pass
 
@@ -70,3 +70,10 @@ No Android device and no Unix machine were available. These by-hand checks remai
 - Daemon full suite 205/205 (one earlier `approvals.test.mjs` timeout; passes standalone and on rerun), Android `assembleDebug` + `testDebugUnitTest`, Rust `cargo build/test --release`, and `bash -n` on the four Unix scripts all pass.
 - Planted-file vcam check (elevated): a file with its own `Users:(F)` ACL is reset to the inherited ACL; folder owner is Administrators.
 - Still pending on hardware: R2-AK-10, R2-AK-11, R2-AU-04, R2-AU-10 (Android device), R2-CC-08 (Unix machine).
+
+## Bundled Clippy (1dcf102, follow-ups complete)
+
+- Clippy is bundled with PocketDesk, controlled by the persisted dashboard toggle, and writes to the shared Windows folder `%ProgramData%\PocketDesk\clippy` for elevated, SYSTEM console and unelevated installs. Owner is Administrators; ACL grants Administrators and SYSTEM full control and the current user SID Modify, with no broad Users access, and reparse points in the parent/data folder are removed. Legacy captures/history migrate from the old profile, console and LocalAppData folders when the shared folder has no captures yet.
+- The `Clippy` task is reused when its `--dir` matches the shared folder and its task exe exists (even another installed PocketDesk copy), else rewritten. Ctrl+C capture puts the body on the PC clipboard and auto-pastes with Ctrl+V when the clipboard write succeeds and control is allowed; `clippy.exe` ignores injected keys. The `clippy_copy` broadcast and dashboard/app Paste action remain.
+- Supervised launchers (`PocketDeskLauncher.cs`, `PocketDeskConsole.cs`) stop the Clippy task/process when the daemon child dies or changes session; the next daemon start reconciles the persisted toggle. Uninstallers always delete Clippy capture/history folders (shared ProgramData, user `.pocketdesk\clippy`, legacy console and LocalAppData) while other settings stay governed by `-RemoveData`/`-Purge`. `clippy_install` and `clippy_setdir` remain only as legacy compatibility shims.
+- Verified: daemon full suite **219 pass, 0 fail**; Clippy unit tests 13/13; installer unit tests ALL PASS; Clippy watchdog static test 11/11; real Windows foreground-textbox test confirmed the shared data path and auto-paste on capture; PowerShell parser checks and C# launcher/console compile checks pass; Android build/unit tests passed earlier.

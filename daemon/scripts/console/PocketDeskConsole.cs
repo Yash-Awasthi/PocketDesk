@@ -5,6 +5,7 @@
 // the ordinary user daemon cannot reach. Started by the PocketDeskConsole
 // scheduled task (SYSTEM, at boot). Compiled with csc.exe, references System.dll.
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -104,14 +105,59 @@ namespace PocketDeskConsole
             {
                 uint sess = WTSGetActiveConsoleSessionId();
                 bool alive = child != IntPtr.Zero && WaitForSingleObject(child, 0) == WAIT_TIMEOUT;
-                if (sess == INVALID_SESSION) { Kill(ref child); Thread.Sleep(2000); continue; }
+                if (sess == INVALID_SESSION)
+                {
+                    if (child != IntPtr.Zero) { Kill(ref child); StopClippy(); }
+                    Thread.Sleep(2000);
+                    continue;
+                }
                 if (alive && childSess == sess) { Thread.Sleep(2000); continue; }
 
+                // The daemon child died or changed session: kill it, stop its Clippy recorder so a
+                // crashed daemon leaves no orphan hook, then let the fresh daemon reconcile state.
+                bool replacing = child != IntPtr.Zero;
                 Kill(ref child);
+                if (replacing) StopClippy();
                 try { child = Launch(sess, node, daemonDir, consoleHome, ffmpeg); childSess = sess; }
                 catch { child = IntPtr.Zero; }
                 Thread.Sleep(2000);
             }
+        }
+
+        /** Best-effort stop of the elevated Clippy recorder: end its task and kill any running exe. */
+        static void StopClippy()
+        {
+            RunQuiet("schtasks.exe", "/End /TN Clippy");
+            RunQuiet("taskkill.exe", "/IM clippy.exe /F");
+        }
+
+        /** Runs a System32 helper hidden and waits briefly; missing tools or errors never block the loop. */
+        static void RunQuiet(string exe, string args)
+        {
+            try
+            {
+                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), exe);
+                if (!File.Exists(path)) path = exe;
+                var psi = new ProcessStartInfo(path, args)
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                };
+                Process p;
+                try { p = Process.Start(psi); }
+                catch { return; }
+                if (p == null) return;
+                try
+                {
+                    if (!p.WaitForExit(2000))
+                    {
+                        try { p.Kill(); } catch { }
+                    }
+                }
+                finally { p.Dispose(); }
+            }
+            catch { }
         }
 
         static void Kill(ref IntPtr h)

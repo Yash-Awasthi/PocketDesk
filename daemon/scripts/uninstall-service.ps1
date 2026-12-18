@@ -35,14 +35,14 @@ $consoleBin = Join-Path $env:ProgramData "PocketDesk\bin"
 if (Test-Path $consoleBin) { Remove-Item -Recurse -Force $consoleBin -ErrorAction SilentlyContinue }
 
 $consoleHome = Join-Path $env:ProgramData "PocketDesk\console"
-if ($Purge) {
-    foreach ($clippyData in @(
-        (Join-Path $env:USERPROFILE ".pocketdesk\clippy"),
-        (Join-Path $consoleHome "clippy"),
-        (Join-Path $env:LOCALAPPDATA "PocketDesk\clippy")
-    )) {
-        if (Test-Path $clippyData) { Remove-Item -Recurse -Force $clippyData -ErrorAction SilentlyContinue }
-    }
+# Clippy captures and history are always deleted, regardless of -Purge; only the console token config stays.
+foreach ($clippyData in @(
+    (Join-Path $env:ProgramData "PocketDesk\clippy"),
+    (Join-Path $env:USERPROFILE ".pocketdesk\clippy"),
+    (Join-Path $env:ProgramData "PocketDesk\console\clippy"),
+    (Join-Path $env:LOCALAPPDATA "PocketDesk\clippy")
+)) {
+    if (Test-Path $clippyData) { Remove-Item -Recurse -Force $clippyData -ErrorAction SilentlyContinue }
 }
 if ($Purge -and (Test-Path $consoleHome)) {
     Remove-Item -Recurse -Force $consoleHome -ErrorAction SilentlyContinue

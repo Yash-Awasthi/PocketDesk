@@ -78,9 +78,48 @@ namespace PocketDeskLauncher
             // running beside a task that is about to restart it.
             IntPtr job = KillOnSupervisorExit(daemon);
             daemon.WaitForExit();
+            // A hard-killed daemon never ran its shutdown hook, so stop the bundled Clippy recorder
+            // before this supervisor exits/restarts. The next daemon start reconciles persisted state.
+            StopClippy();
             if (job != IntPtr.Zero) CloseHandle(job);
             // The task's exit code is the daemon's: non-zero is a crash for RestartCount, zero a stop.
             Environment.Exit(daemon.ExitCode);
+        }
+
+        /** Best-effort stop of the elevated Clippy recorder: end its task and kill any running exe. */
+        static void StopClippy()
+        {
+            RunQuiet("schtasks.exe", "/End /TN Clippy");
+            RunQuiet("taskkill.exe", "/IM clippy.exe /F");
+        }
+
+        /** Runs a System32 helper hidden and waits briefly; missing tools or errors never block exit. */
+        static void RunQuiet(string exe, string args)
+        {
+            try
+            {
+                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), exe);
+                if (!File.Exists(path)) path = exe;
+                var psi = new ProcessStartInfo(path, args)
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                };
+                Process p;
+                try { p = Process.Start(psi); }
+                catch { return; }
+                if (p == null) return;
+                try
+                {
+                    if (!p.WaitForExit(2000))
+                    {
+                        try { p.Kill(); } catch { }
+                    }
+                }
+                finally { p.Dispose(); }
+            }
+            catch { }
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

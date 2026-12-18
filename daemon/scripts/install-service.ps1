@@ -33,6 +33,46 @@ function Assert-Elevated($what) {
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)) { throw "$what must run elevated." }
 }
 
+# One machine-wide Clippy data folder so every endpoint (per-user daemon, protected daemon and
+# SYSTEM console) reads the same capture stream and the single Clippy task keeps pointing at it.
+function Get-ClippyDataDir {
+    Join-Path $env:ProgramData "PocketDesk\clippy"
+}
+
+# Create the shared Clippy folder without broad Users access: Administrators and SYSTEM full
+# control, the invoking user Modify (non-admin daemons/limited tasks write their own captures).
+# -UserWritable is retained for compatibility; the invoking user is always granted Modify now.
+function Initialize-ClippyDataDir([string]$DataDir, [switch]$UserWritable) {
+    $parent = Split-Path -Parent $DataDir
+    # A planted junction/symlink in the parent or at the data folder would redirect the ACLs/captures.
+    foreach ($link in @($parent, $DataDir)) {
+        if (-not $link) { continue }
+        $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
+        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $item.Delete() }
+    }
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+
+    $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    & icacls $DataDir /setowner "*S-1-5-32-544" /T /C /Q 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0 -and $elevated) {
+        throw "taking ownership of $DataDir failed (icacls $LASTEXITCODE)"
+    }
+
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $acl = @(
+        $DataDir, "/inheritance:r",
+        "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
+        "/grant:r", "*S-1-5-18:(OI)(CI)F",
+        "/grant:r", "*${sid}:(OI)(CI)M"
+    )
+    & icacls @acl /T /C /Q 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        if ($elevated) { throw "setting ACLs on $DataDir failed (icacls $LASTEXITCODE)" }
+        Write-Warning "could not set ACLs on $DataDir; the Clippy recorder may be unable to write captures"
+    }
+}
+
 # Clippy ships with PocketDesk: register its internal task now so the dashboard toggle needs no install step.
 function Register-ClippyTask([string]$ClippyExe, [string]$DataDir) {
     if (-not (Test-Path $ClippyExe)) { throw "clippy.exe not found at $ClippyExe" }
@@ -89,7 +129,9 @@ if ($Protect) {
             -Action Allow -Profile Any -Enabled True `
             -Description "Inbound to the PocketDesk daemon: phones and browser viewers on the LAN." | Out-Null
     }
-    Register-ClippyTask (Join-Path $Protect "daemon\clippy\clippy.exe") (Join-Path $env:USERPROFILE ".pocketdesk\clippy")
+    $clippyData = Get-ClippyDataDir
+    Initialize-ClippyDataDir $clippyData
+    Register-ClippyTask (Join-Path $Protect "daemon\clippy\clippy.exe") $clippyData
     return
 }
 
@@ -182,7 +224,9 @@ if ($Console) {
     }
     Write-Host "  console endpoint installed (SYSTEM task 'PocketDeskConsole', port 8766)."
     Write-Host "  pair it from the QR at https://localhost:8766/pair?k=<token in $consoleHome\config.json>  (entry: PC (console))."
-    Register-ClippyTask (Join-Path $root "daemon\clippy\clippy.exe") (Join-Path $consoleHome "clippy")
+    $clippyData = Get-ClippyDataDir
+    Initialize-ClippyDataDir $clippyData
+    Register-ClippyTask (Join-Path $root "daemon\clippy\clippy.exe") $clippyData
     return
 }
 
@@ -266,9 +310,9 @@ Register-ScheduledTask -TaskName "PocketDesk" -Action $action -Trigger $trigger 
 
 # Clippy is bundled too; with an unelevated install it runs on demand in this user's session.
 $clippyExe = Join-Path $InstallDir "daemon\clippy\clippy.exe"
-$clippyData = Join-Path $env:USERPROFILE ".pocketdesk\clippy"
+$clippyData = Get-ClippyDataDir
 if (Test-Path $clippyExe) {
-    New-Item -ItemType Directory -Force -Path $clippyData | Out-Null
+    Initialize-ClippyDataDir $clippyData -UserWritable
     $caction = New-ScheduledTaskAction -Execute $clippyExe -Argument "--dir `"$clippyData`""
     $cprin = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
     $csettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `

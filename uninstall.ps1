@@ -1,5 +1,6 @@
 # Removes PocketDesk installed by install.ps1: every running PocketDesk process, its autostart and the program files.
 # Settings, keys and paired phones in %USERPROFILE%\.pocketdesk stay unless -RemoveData is given.
+# Bundled Clippy captures and history are always deleted.
 #
 #   powershell -ExecutionPolicy Bypass -File uninstall.ps1 [-RemoveData]
 
@@ -89,6 +90,17 @@ if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
 if (Test-Path $UserRoot) { Remove-Item -Recurse -Force $UserRoot -ErrorAction SilentlyContinue }
 $pfRoot = Split-Path $UserRoot
 if ((Test-Path $pfRoot) -and -not (Get-ChildItem $pfRoot -Force)) { Remove-Item $pfRoot -Force -ErrorAction SilentlyContinue }
+# Clippy captures and history belong to the bundled app, not to user settings: always remove them,
+# while the rest of .pocketdesk stays unless the user confirms data removal below.
+foreach ($clippyData in @(
+    (Join-Path $env:ProgramData "PocketDesk\clippy"),
+    (Join-Path $env:USERPROFILE ".pocketdesk\clippy"),
+    (Join-Path $env:ProgramData "PocketDesk\console\clippy"),
+    (Join-Path $env:LOCALAPPDATA "PocketDesk\clippy")
+)) {
+    if (Test-Path $clippyData) { Remove-Item -Recurse -Force $clippyData -ErrorAction SilentlyContinue }
+}
+
 # Settings, paired phones and console access go only on confirmation: -RemoveData says so up front,
 # -KeepData says no, and otherwise the person uninstalling is asked once here.
 $removeData = [bool]$RemoveData
@@ -100,13 +112,6 @@ if (-not $removeData -and -not $KeepData) {
 if ($removeData) {
     $data = Join-Path $env:USERPROFILE ".pocketdesk"
     if (Test-Path $data) { Remove-Item -Recurse -Force $data }
-    foreach ($clippyData in @(
-        (Join-Path $consoleRoot "console\clippy"),
-        (Join-Path $consoleRoot "clippy"),
-        (Join-Path $env:LOCALAPPDATA "PocketDesk\clippy")
-    )) {
-        if (Test-Path $clippyData) { Remove-Item -Recurse -Force $clippyData -ErrorAction SilentlyContinue }
-    }
     if (Test-Path $consoleRoot) { Remove-Item -Recurse -Force $consoleRoot -ErrorAction SilentlyContinue }
     Write-Host "PocketDesk and its settings are removed."
 } else {

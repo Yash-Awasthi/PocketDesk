@@ -13,7 +13,14 @@ const CLIPPY_EXE = path.join(
 const TASK = "Clippy";
 const CAPTURE_NAME = "clippy_capture.json";
 const HISTORY_NAME = "clippy_history.json";
-const DEFAULT_DIR = path.join(profileRoot(), "clippy");
+
+/** One machine-wide Clippy folder on Windows so every PocketDesk endpoint shares one capture stream. */
+export function clippyDataDir() {
+  if (process.platform === "win32") {
+    return path.join(process.env.ProgramData || "C:\\ProgramData", "PocketDesk", "clippy");
+  }
+  return path.join(profileRoot(), "clippy");
+}
 
 let elevatedCache = null;
 function isElevated() {
@@ -35,8 +42,42 @@ function isElevated() {
   }
 }
 
-const xmlEscape = (s) =>
-  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").toLowerCase();
+function xmlTag(xml, tag) {
+  const m = String(xml || "").match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
+  return m ? m[1] : "";
+}
+
+function xmlUnescape(s) {
+  return String(s)
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+}
+
+const stripQuotes = (s) =>
+  String(s)
+    .trim()
+    .replace(/^"+|"+$/g, "");
+
+/** Compare task paths as Windows paths, regardless of the host the daemon runs on. */
+function normalizeTaskPath(p) {
+  let s = stripQuotes(p).replace(/\//g, "\\").replace(/\\+/g, "\\");
+  if (s.length > 3) s = s.replace(/\\+$/, "");
+  return s.toLowerCase();
+}
+
+function taskDirFromArgs(args) {
+  const m = String(args || "").match(/--dir(?:\s+|=)(?:"([^"]*)"|'([^']*)'|(\S+))/i);
+  return m ? m[1] || m[2] || m[3] || "" : "";
+}
+
+function sameDir(a, b) {
+  const ra = path.resolve(a);
+  const rb = path.resolve(b);
+  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
 
 function readJson(file) {
   try {
@@ -85,7 +126,8 @@ function readHistory(file, limit = 20) {
 export class Clippy {
   constructor(options = {}) {
     this._exe = options.exe || CLIPPY_EXE;
-    this._dir = options.dir || DEFAULT_DIR;
+    this._dir = options.dir || clippyDataDir();
+    this._legacyDirsOverride = Array.isArray(options.legacyDirs) ? options.legacyDirs : null;
     this.enabled = options.enabled === true;
     this.onEnabledChange = options.onEnabledChange || null;
     this.running = false;
@@ -104,7 +146,7 @@ export class Clippy {
     try {
       fs.mkdirSync(this._dir, { recursive: true });
     } catch {
-      /* reported by the recorder write */
+      /* a shared read-only folder may already exist; the recorder reports a write failure */
     }
     try {
       const hasNew =
@@ -112,7 +154,7 @@ export class Clippy {
         fs.existsSync(path.join(this._dir, HISTORY_NAME));
       if (!hasNew) {
         for (const legacy of this._legacyDirs()) {
-          if (!legacy || path.resolve(legacy) === path.resolve(this._dir)) continue;
+          if (!legacy || sameDir(legacy, this._dir)) continue;
           const cap = path.join(legacy, CAPTURE_NAME);
           const hist = path.join(legacy, HISTORY_NAME);
           if (fs.existsSync(cap) || fs.existsSync(hist)) {
@@ -129,7 +171,7 @@ export class Clippy {
         }
       }
     } catch {
-      /* migration is best effort */
+      /* migration is best effort; a read-only folder is reported by the recorder write */
     }
     try {
       fs.rmSync(path.join(path.dirname(this._exe), "clippy_dir.txt"), { force: true });
@@ -146,10 +188,15 @@ export class Clippy {
     } catch {
       /* no legacy override */
     }
+    if (this._legacyDirsOverride) {
+      out.push(...this._legacyDirsOverride);
+      return out;
+    }
+    // Earlier builds kept Clippy data per user, per console install, or in LocalAppData.
+    out.push(path.join(profileRoot(), "clippy"));
+    out.push(path.join(process.env.ProgramData || "C:\\ProgramData", "PocketDesk", "console", "clippy"));
     const local = process.env.LOCALAPPDATA;
     if (local) out.push(path.join(local, "PocketDesk", "clippy"));
-    const pd = process.env.ProgramData || "C:\\ProgramData";
-    out.push(path.join(pd, "PocketDesk", "clippy"));
     return out;
   }
 
@@ -193,9 +240,19 @@ export class Clippy {
     return this._taskXml().includes("<Task ");
   }
 
+  /**
+   * Does the task use the shared data folder with an installed clippy.exe? The exe may belong to
+   * another PocketDesk copy (normal, protected or SYSTEM console); the task is shared, so reuse it
+   * rather than rewriting it on every endpoint's start.
+   */
   _taskMatches(xml, dir) {
-    const x = xml.toLowerCase();
-    return x.includes("<task ") && x.includes(xmlEscape(this._exe)) && x.includes(xmlEscape(dir));
+    const text = String(xml || "");
+    if (!/<task[\s>]/i.test(text)) return false;
+    const taskExe = stripQuotes(xmlUnescape(xmlTag(text, "Command"))).trim();
+    if (!taskExe) return false;
+    const taskDir = stripQuotes(xmlUnescape(taskDirFromArgs(xmlUnescape(xmlTag(text, "Arguments")))));
+    if (!taskDir || normalizeTaskPath(taskDir) !== normalizeTaskPath(dir)) return false;
+    return fs.existsSync(taskExe);
   }
 
   /** Is clippy.exe actually running? */

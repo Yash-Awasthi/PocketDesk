@@ -16,7 +16,7 @@ import { PowerManager, normalizeAwakeMode } from "./power_manager.js";
 import { createActivityMonitor } from "./activity.js";
 import { StreamJsonParser } from "./stream_json_parser.js";
 import { DesktopController, gateFailureReason, toFraction } from "./desktop_capture.js";
-import { Clippy } from "./clippy.js";
+import { Clippy, clippyDataDir } from "./clippy.js";
 import { createAccess } from "./access.js";
 import { wakeTargets } from "./wake.js";
 import { Recorder, RECORD_FLAG } from "./recorder.js";
@@ -789,23 +789,32 @@ export function start(config, { onTokenRotated } = {}) {
   // daemon life: stopping it when the last viewer leaves would leave the app unprotected, and its...
   if (currentPolicy().AllowRemoteControl.allowed !== false) desktop.watchProtected(true);
   const clippy = new Clippy({
-    dir: path.join(configDir, "clippy"),
+    dir: clippyDataDir(),
     enabled: config.clippyEnabled === true,
     onEnabledChange: (on) => {
       config.clippyEnabled = on;
       saveConfig(config);
     },
   });
-  // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works) and is pushed
-  // to every connected viewer as clippy_copy with the window it came from.
+  // A captured Ctrl+C lands on the PC's system clipboard (so Ctrl+V outside the game works), is pasted into
+  // the active window when control is allowed, and is pushed to every connected viewer as clippy_copy with
+  // the window it came from.
   clippy.onCopy = async ({ window: win, text, typed, at }) => {
     const clip = typed || text || "";
     if (clip) {
+      let copied = false;
       try {
-        await desktop.clipboardSet({ text: clip });
+        copied = (await desktop.clipboardSet({ text: clip }))?.ok === true;
       } catch {
         /* best effort */
       }
+      // clippy.exe ignores injected keys, so this automatic Ctrl+V cannot feed back into the typed buffer.
+      if (copied && access.controlAllowed)
+        try {
+          await desktop.inputKey({ key: 86, modifiers: [process.platform === "darwin" ? "win" : "ctrl"] });
+        } catch {
+          /* best effort */
+        }
     }
     if (access.controlAllowed)
       for (const w of wss.clients)
