@@ -1,7 +1,7 @@
 # ARCHITECTURE.md
 
 For an agent that has to understand or rebuild PocketDesk. Read `README.md` for features and the
-protocol list, `install.md` to install. Version 0.11.2 (`VERSION`), license GPL-3.0-or-later.
+protocol list, `install.md` to install. Version 1.0.0 (`VERSION`), license GPL-3.0-or-later.
 
 ## What it is
 

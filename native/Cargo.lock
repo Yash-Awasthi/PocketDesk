@@ -99,14 +99,14 @@ dependencies = [
 
 [[package]]
 name = "pocketdesk-pad"
-version = "0.11.2"
+version = "1.0.0"
 dependencies = [
  "vigem-client",
 ]
 
 [[package]]
 name = "pocketdesk-vcam"
-version = "0.11.2"
+version = "1.0.0"
 dependencies = [
  "ab_glyph",
  "embed-resource",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "pocketdesk-vcam-host"
-version = "0.11.2"
+version = "1.0.0"
 dependencies = [
  "pocketdesk-vcam",
  "windows",
